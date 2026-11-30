@@ -54,6 +54,9 @@ const OT_SAN_MODELE = [
     ['SON-0064', 'Dévidoir papier WC'], ['SON-0005', 'Tube fileté'], ['SON-0011', 'Contre-écrou']]],
 ];
 
+// Type de fiche de chaque forfait (ot_forfaits.type, 2026-11-30)
+const OT_TYPES_FORFAIT = { module: 'Module', container: 'Container', etabli: 'Établi' };
+
 const OT_STATUTS = {
   brouillon: 'Brouillon', a_valider: 'À valider', validee: 'Validée', envoyee: 'Envoyée', annulee: 'Annulée',
 };
@@ -590,7 +593,7 @@ Object.assign(App, {
       { cle: 'travaux',   nom: 'Travaux · notes', n: nb(['travaux']) },
     ];
     const titreModule = [f.type_module, f.numero_module].filter(Boolean).join(' ');
-    const forfaits = [...S.ot.forfaits.values()];
+    const forfaits = this._otForfaitsDeLaFiche();
 
     el.innerHTML = `<div class="sx-ecran sx-ot sx-ot-${_otEsc(f.statut)}">
       ${this._otEntete({ retour: { texte: 'Fiches', action: 'App.otQuitterFiche()' }, titre: 'Fiche d\'opérations',
@@ -796,6 +799,13 @@ Object.assign(App, {
     else S.ot.lignes.push({ occasion: false, origine: 'atelier', unite: 'u', mo_saisi: null, prix_piece_saisi: null, ...ligne });
     this._otModifie();
     this.toast(`✓ ${ligne.ref || ligne.libelle} ajouté`);
+  },
+
+  // Forfaits proposés sur la fiche ouverte : ceux de son type (2026-11-30). Un code tapé en entier reste reconnu.
+  _otForfaitsDeLaFiche() {
+    const type = (S.ot.fiche && S.ot.fiche.modele) || 'module';
+    return [...S.ot.forfaits.values()].filter(f => (f.type || 'module') === type)
+      .sort((a, b) => a.lettre.localeCompare(b.lettre));
   },
 
   _otAjouterForfait(lettre) {
@@ -1294,7 +1304,7 @@ Object.assign(App, {
     const mots = q.split(/\s+/);
     const texteLibre = /[a-zà-ü]{2,}/.test(q) && !S.ot.refs.has(q.toUpperCase());
     const items = [];
-    if (g === 'p') S.ot.forfaits.forEach(f => items.push({ ref: f.lettre, nom: f.intitule }));
+    if (g === 'p') this._otForfaitsDeLaFiche().forEach(f => items.push({ ref: f.lettre, nom: f.intitule }));
     S.ot.refs.forEach(r => {
       if (['SON-0100', 'SON-0101', 'SON-0102'].includes(r.ref) || this._otEstSanitaire(r) !== (g === 's') || this._otNonUtilisee(r)) return;
       items.push({ ref: r.ref, nom: r.description || '' });
@@ -2042,7 +2052,9 @@ Object.assign(App, {
 
         <section class="sx-section" aria-labelledby="ot-t-forf">
           <h2 class="sx-h2" id="ot-t-forf">3. Forfaits</h2>
-          <div class="sx-carte"><div class="sx-table-boite" id="ot-forfaits-tarifs">${this._otHtmlForfaitsTarifs()}</div></div>
+          <div class="sx-carte" id="ot-forfaits-tarifs">${this._otHtmlForfaitsTarifs()}</div>
+          <span class="sx-aide">Le type dit sur quelle fiche le forfait est proposé : une fiche module ne propose que les forfaits Module, etc.
+            Les forfaits Établi sont prêts pour la future fiche Établi.</span>
         </section>
 
         <section class="sx-section" aria-labelledby="ot-t-pieces">
@@ -2332,15 +2344,42 @@ Object.assign(App, {
 
   /* ─ Forfaits ─ */
 
+  // Partie 3 (2026-11-30) : chaque forfait a un type de fiche (module / container / établi) ; un onglet par type,
+  // et une fiche ne propose que les forfaits de son type. Création d'un forfait : code libre (« Nouveau forfait »).
   _otHtmlForfaitsTarifs() {
-    const fs = [...((S.ot.tarifs && S.ot.tarifs.forfaits) || [])].sort((a, b) => a.lettre.localeCompare(b.lettre));
-    return `<table class="sx-table sx-grille sx-serre" style="min-width:760px;">
-      <thead><tr><th scope="col">Forfait</th><th scope="col">Intitulé</th><th scope="col" class="sx-centre">MO facturée €</th>
+    const V = S.ot.tarifsVue;
+    const tous = (S.ot.tarifs && S.ot.tarifs.forfaits) || [];
+    const n = t => tous.filter(f => (f.type || 'module') === t).length;
+    const onglet = V.typeForf || 'module';
+    const fs = tous.filter(f => onglet === 'tous' || (f.type || 'module') === onglet)
+      .sort((a, b) => (onglet === 'tous' ? Object.keys(OT_TYPES_FORFAIT).indexOf(a.type) - Object.keys(OT_TYPES_FORFAIT).indexOf(b.type) : 0)
+        || (a.ordre ?? 9999) - (b.ordre ?? 9999) || a.lettre.localeCompare(b.lettre));
+    const choixType = (id, val, attr = '') => `<select id="${id}" class="sx-select ot-tf-type" style="height:30px;min-height:0;padding-top:0;padding-bottom:0;font-size:13px;" ${attr}>${Object.entries(OT_TYPES_FORFAIT)
+      .map(([k, t]) => `<option value="${k}" ${k === val ? 'selected' : ''}>${t}</option>`).join('')}</select>`;
+    const ongletsHtml = `<div class="sx-ligne-champs" style="padding:10px 12px 0;">
+      ${[...Object.entries(OT_TYPES_FORFAIT), ['tous', 'Tous']].map(([k, t]) => `<button type="button" class="sx-bascule sx-filtre" aria-pressed="${onglet === k}"
+        onclick="S.ot.tarifsVue.typeForf='${k}';S.ot.tarifsVue.nouveauForf=false;App._otRendreForfaitsTarifs()">${t} · ${k === 'tous' ? tous.length : n(k)}</button>`).join('')}
+      <button type="button" class="sx-btn sx-btn-second" style="margin-left:auto;height:32px;" onclick="App._otNouveauForfait()">+ Nouveau forfait</button>
+    </div>`;
+    const nouveau = V.nouveauForf ? `<tr id="ot-tf-nouveau" class="sx-tr-change">
+        <td><label for="ot-tfn-code" class="sx-sr">Code</label><input id="ot-tfn-code" class="sx-case" style="width:96px;text-transform:uppercase;" maxlength="12" placeholder="ex. ET-PEIN"></td>
+        <td><label for="ot-tfn-int" class="sx-sr">Intitulé</label><input id="ot-tfn-int" class="sx-case" style="width:100%;min-width:180px;" placeholder="Intitulé du forfait"></td>
+        <td><label for="ot-tfn-type" class="sx-sr">Type</label>${choixType('ot-tfn-type', onglet === 'tous' ? 'module' : onglet)}</td>
+        <td class="sx-centre"><label for="ot-tfn-mo" class="sx-sr">MO facturée</label><input id="ot-tfn-mo" class="sx-case sx-case-num" type="number" min="0" step="0.5"></td>
+        <td class="sx-centre sx-aide">—</td>
+        <td class="sx-centre"><label for="ot-tfn-pp" class="sx-sr">Prix pièce</label><input id="ot-tfn-pp" class="sx-case sx-case-num" type="number" min="0" step="0.01"></td>
+        <td class="sx-aide">liées plus tard</td>
+        <td style="white-space:nowrap;"><button type="button" class="sx-btn sx-btn-principal" style="height:28px;padding:0 10px;font-size:13px;border-radius:8px;" onclick="App._otCreerForfait()">Créer</button>
+          <button type="button" class="sx-btn sx-btn-discret" style="height:28px;padding:0 8px;font-size:13px;" onclick="S.ot.tarifsVue.nouveauForf=false;App._otRendreForfaitsTarifs()">Annuler</button></td>
+      </tr>` : '';
+    return `${ongletsHtml}<div class="sx-table-boite"><table class="sx-table sx-grille sx-serre" style="min-width:860px;">
+      <thead><tr><th scope="col">Forfait</th><th scope="col">Intitulé</th><th scope="col">Type de fiche</th><th scope="col" class="sx-centre">MO facturée €</th>
         <th scope="col" class="sx-centre">Base €<br>(à ${_otQte(S.ot.tarifs.parametres.taux_base)} €/h)</th><th scope="col" class="sx-centre">Prix pièce €</th><th scope="col">Pièces comprises</th>
         <th scope="col"><span class="sx-sr">Enregistrer</span></th></tr></thead>
-      <tbody>${fs.map(f => { const essai = this._otPrixEssaiForfait(f); const change = essai !== null && essai !== Number(f.mo); return `<tr id="ot-tf-${_otEsc(f.lettre)}" class="${change ? 'sx-tr-change' : ''}">
+      <tbody>${nouveau}${fs.length ? '' : `<tr><td colspan="8" class="sx-aide">Aucun forfait de ce type.</td></tr>`}${fs.map(f => { const essai = this._otPrixEssaiForfait(f); const change = essai !== null && essai !== Number(f.mo); return `<tr id="ot-tf-${_otEsc(f.lettre)}" class="${change ? 'sx-tr-change' : ''}">
         <td><span class="sx-ref">${_otEsc(f.lettre)}</span></td>
         <td>${_otEsc(f.intitule)}</td>
+        <td><label for="ot-tf-type-${_otEsc(f.lettre)}" class="sx-sr">Type de fiche</label>${choixType('ot-tf-type-' + _otEsc(f.lettre), f.type || 'module', `onchange="App._otForfaitSaisi('${_otEsc(f.lettre)}')"`)}</td>
         <td class="sx-centre"><input id="ot-tf-mo-${_otEsc(f.lettre)}" class="sx-case sx-case-num" type="number" min="0" step="0.5"
           value="${_otValeurCase(f.mo, true)}" oninput="App._otForfaitSaisi('${_otEsc(f.lettre)}')">${change ? `<br><span class="sx-aide">→ <strong>${_otPrix(essai)}</strong></span>` : ''}</td>
         <td class="sx-centre sx-aide" id="ot-tf-base-${_otEsc(f.lettre)}">${f.mo_base === null || f.mo_base === undefined ? '—' : _otPrix(f.mo_base)}</td>
@@ -2349,7 +2388,37 @@ Object.assign(App, {
         <td class="sx-aide">${(f.pieces || []).map(x => _otEsc(x.ref) + ' ×' + _otQte(x.qte)).join(', ') || '—'}</td>
         <td><button type="button" class="sx-btn sx-btn-second ot-enreg" style="height:28px;padding:0 10px;font-size:13px;border-radius:8px;" disabled
           onclick="App._otEnregistrerForfait('${_otEsc(f.lettre)}')">Enregistrer</button></td>
-      </tr>`; }).join('')}</tbody></table>`;
+      </tr>`; }).join('')}</tbody></table></div>`;
+  },
+
+  _otRendreForfaitsTarifs() {
+    const zf = document.getElementById('ot-forfaits-tarifs');
+    if (zf) zf.innerHTML = this._otHtmlForfaitsTarifs();
+  },
+
+  _otNouveauForfait() {
+    S.ot.tarifsVue.nouveauForf = true;
+    this._otRendreForfaitsTarifs();
+    document.getElementById('ot-tfn-code')?.focus();
+  },
+
+  async _otCreerForfait() {
+    const code = (document.getElementById('ot-tfn-code')?.value || '').trim().toUpperCase();
+    const intitule = (document.getElementById('ot-tfn-int')?.value || '').trim();
+    const type = document.getElementById('ot-tfn-type')?.value || 'module';
+    const mo = this._otLireMontant('ot-tfn-mo'), pp = this._otLireMontant('ot-tfn-pp');
+    if (!/^[A-Z0-9][A-Z0-9-]{0,11}$/.test(code)) { this.toast('Code : lettres, chiffres et tirets, 12 caractères au plus'); return; }
+    if (S.ot.forfaits.has(code) || S.ot.refs.has(code)) { this.toast('Ce code existe déjà'); return; }
+    if (!intitule) { this.toast('Intitulé manquant'); return; }
+    if (!mo.ok || !pp.ok || mo.val === null) { this.toast('Main-d’œuvre manquante ou invalide'); return; }
+    const ok = await this._otConfirmer({ titre: 'Créer le forfait ' + code + ' ?', ok: 'Créer',
+      texte: `${intitule} · fiche ${OT_TYPES_FORFAIT[type].toLowerCase()} · MO ${_otPrix(mo.val)}${pp.val ? ' · pièces ' + _otPrix(pp.val) : ''}. Le code ne pourra plus être changé.` });
+    if (!ok) return;
+    if (await this._otEnvoyerTarif('forfait', code, { creer: true, intitule, type, mo: mo.val, prix_piece: pp.val ?? 0 }, 'Forfait ' + code)) {
+      S.ot.tarifsVue.nouveauForf = false;
+      S.ot.tarifsVue.typeForf = type;
+      this._otRendreForfaitsTarifs();
+    }
   },
 
   // Forfait : on saisit le prix au taux actuel ; la base (à l'ancien taux) en est déduite, pour suivre les hausses.
@@ -2365,7 +2434,10 @@ Object.assign(App, {
   async _otEnregistrerForfait(lettre) {
     const mo = this._otLireMontant('ot-tf-mo-' + lettre), pp = this._otLireMontant('ot-tf-pp-' + lettre);
     if (!mo.ok || !pp.ok || mo.val === null) { this.toast('Montant invalide'); return; }
-    await this._otEnvoyerTarif('forfait', lettre, { mo: mo.val, prix_piece: pp.val ?? 0 }, 'Forfait ' + lettre);
+    const valeurs = { mo: mo.val, prix_piece: pp.val ?? 0 };
+    const type = document.getElementById('ot-tf-type-' + lettre)?.value;
+    if (type && type !== (S.ot.forfaits.get(lettre)?.type || 'module')) valeurs.type = type;
+    await this._otEnvoyerTarif('forfait', lettre, valeurs, 'Forfait ' + lettre);
   },
 
   /* ─ Photos de la grille ─ */
@@ -2508,9 +2580,12 @@ Object.assign(App, {
         if (i < 0) S.ot.tarifsVue.recherche = cle;
         this._otRendreTarifs();
       } else if (type === 'forfait') {
-        const f = t.forfaits.find(x => x.lettre === cle);
-        Object.assign(f, { mo: d.apres.mo, mo_base: d.apres.mo_base, prix_piece: d.apres.prix_piece });
-        S.ot.forfaits.set(cle, f);
+        const a = d.apres || {};
+        let f = t.forfaits.find(x => x.lettre === (a.lettre || cle));
+        if (!f) { f = { lettre: a.lettre || cle, pieces: [] }; t.forfaits.push(f); }   // forfait créé
+        Object.assign(f, { intitule: a.intitule ?? f.intitule, type: a.type || f.type || 'module', ordre: a.ordre ?? f.ordre,
+          mo: a.mo, mo_base: a.mo_base, prix_piece: a.prix_piece });
+        S.ot.forfaits.set(f.lettre, f);
         this._otRendreTarifs();
       } else {
         t.parametres[cle] = d.apres.valeur;
