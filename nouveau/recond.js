@@ -823,6 +823,7 @@ Object.assign(App, {
     if (!q) { el.innerHTML = ''; return; }
     const sanitaire = bloc === 'sanitaire';
     const res = [...S.ot.refs.values()]
+      .filter(r => !this._otNonUtilisee(r))   // réf. non utilisées : pas proposées (2026-11-30)
       .filter(r => bloc === 'bureau' ? r.ref !== 'SON-0100'
         : this._otEstSanitaire(r) === sanitaire && r.ref !== 'SON-0100' && r.ref !== 'SON-0101' && r.ref !== 'SON-0102')
       .filter(r => r.ref.toLowerCase().startsWith(q) || (r.description || '').toLowerCase().includes(q))
@@ -1295,7 +1296,7 @@ Object.assign(App, {
     const items = [];
     if (g === 'p') S.ot.forfaits.forEach(f => items.push({ ref: f.lettre, nom: f.intitule }));
     S.ot.refs.forEach(r => {
-      if (['SON-0100', 'SON-0101', 'SON-0102'].includes(r.ref) || this._otEstSanitaire(r) !== (g === 's')) return;
+      if (['SON-0100', 'SON-0101', 'SON-0102'].includes(r.ref) || this._otEstSanitaire(r) !== (g === 's') || this._otNonUtilisee(r)) return;
       items.push({ ref: r.ref, nom: r.description || '' });
     });
     return items
@@ -1977,20 +1978,19 @@ Object.assign(App, {
     if (!t) { el.innerHTML = `<div class="sx-ecran ot-nav-ecran">${entete}<main class="sx-contenu sx-large"><div class="sx-chargement">Chargement des tarifs…</div></main></div>`; return; }
     const p = t.parametres;
     const refs = t.references || [];
-    const n = m => refs.filter(r => (r.mode || null) === m).length;
-    // Exemple chiffré : une réf. au temps réelle
-    const ex = refs.find(r => r.ref === '156' && r.mode === 'temps') || refs.find(r => r.mode === 'temps');
-    const exBase = ex ? Math.ceil(ex.temps_min * p.taux_base / 60 - 0.000001) : 0;
+    const n = c => refs.filter(r => this._otCatRef(r) === c).length;
     const essai = S.ot.tarifsVue.essai;
     if (!essai && S.ot.tarifsVue.filtre === 'change') S.ot.tarifsVue.filtre = 'tout';
     const filtres = [
       ...(essai ? [{ cle: 'change', nom: `Changent · ${this._otEffetEssai().nb}` }] : []),
-      { cle: 'impose', nom: `Prix en dur · ${n('impose')}` },
-      { cle: 'temps',  nom: `Au temps · ${n('temps')}` },
-      { cle: 'base',   nom: `Montant de base · ${n('base')}` },
-      { cle: 'aucun',  nom: `Sans MO · ${n(null)}` },
-      { cle: 'tout',   nom: `Toutes · ${refs.length}` },
+      { cle: 'base',   nom: `Suit le taux · ${n('base')}` },
+      { cle: 'impose', nom: `Prix fixe · ${n('impose')}` },
+      { cle: 'sani',   nom: `Pièce sanitaire · ${n('sani')}` },
+      { cle: 'passe',  nom: `Temps passé · ${n('passe')}` },
+      { cle: 'vide',   nom: `Non utilisées · ${n('vide')}` },
+      { cle: 'tout',   nom: `Toutes · ${refs.length - n('vide')}` },
     ];
+    if (!filtres.some(f => f.cle === S.ot.tarifsVue.filtre)) S.ot.tarifsVue.filtre = 'tout';
     el.innerHTML = `<div class="sx-ecran ot-nav-ecran">${entete}
       <main class="sx-contenu sx-large">
 
@@ -2010,17 +2010,14 @@ Object.assign(App, {
                 Rien n'est enregistré avant « Appliquer ».</span>
             </div>
             <div style="font-size:14px;line-height:1.6;">
-              <strong>Tout part de ce taux.</strong> Chaque réf. facturée au temps a un temps de pose en minutes :
+              <strong>Tout part de ce taux.</strong> Vous saisissez des prix au taux actuel ; ils suivent ensuite le taux :
               <ul style="margin:6px 0 0;padding-left:20px;">
-                <li><strong>Au temps</strong> (${n('temps')} réf.) : temps × ${_otQte(p.taux_base)} €/h ÷ 60, arrondi à l'euro sup. = <em>montant de base</em> ;
-                  puis × ${_otQte(p.taux_horaire)} ÷ ${_otQte(p.taux_base)}, arrondi au 0,50 sup. = <em>MO facturée</em>.
-                  ${ex ? `<br><span class="sx-aide">Exemple réf. ${_otEsc(ex.ref)} : ${_otQte(ex.temps_min)} min → base ${_otQte(exBase)} € → MO ${_otEuros(ex.mo)}.</span>` : ''}</li>
-                <li><strong>Montant de base</strong> (${n('base')} réf.) : pas de temps, une base en € multipliée de la même façon.</li>
-                <li><strong>Forfaits</strong> (${(t.forfaits || []).length}) : vous saisissez le prix au taux actuel ; il suit ensuite le taux de la même façon.</li>
-                <li><strong>MO au temps passé</strong> : SON-0102 = le taux (${_otEuros(p.taux_horaire)}/h), SON-0101 = le taux ÷ 60 par minute.</li>
-                <li><strong>Prix en dur</strong> (${n('impose')} réf., en orange) : ne suivent pas le taux, <strong>à revoir à chaque hausse</strong>.</li>
+                <li><strong>Suit le taux</strong> (${n('base')} réf.) et <strong>forfaits</strong> (${(t.forfaits || []).length}) : à chaque changement de taux,
+                  le prix change dans la même proportion, arrondi au 0,50 sup. Le temps de pose, quand il est connu, reste à côté
+                  pour comparer : <em>€/h réel</em> = prix ÷ temps, en jaune s'il s'écarte du taux.</li>
+                <li><strong>Temps passé</strong> : SON-0102 = le taux (${_otEuros(p.taux_horaire)}/h), SON-0101 = le taux ÷ 60 par minute ; SON-0100 se calcule sur la fiche (partie 4).</li>
+                <li><strong>Prix fixes</strong> (${n('impose')} réf., en orange) : ne suivent pas le taux, <strong>à revoir à chaque hausse</strong>.</li>
               </ul>
-              <span class="sx-aide">${_otQte(p.taux_base)} €/h est l'ancien taux, un rouage du calcul hérité de la matrice : il ne se modifie pas ici.</span>
             </div>
             <div id="ot-apercu"></div>
           </div>
@@ -2038,8 +2035,9 @@ Object.assign(App, {
               value="${_otEsc(S.ot.tarifsVue.recherche)}" oninput="S.ot.tarifsVue.recherche=this.value;App._otRendreRefsTarifs()">
           </div>
           <div class="sx-carte"><div class="sx-table-boite" id="ot-refs-tarifs"></div></div>
-          <span class="sx-aide">Vous saisissez la case blanche (temps, base ou prix en dur) ; la MO facturée se calcule.
-            Prix pièce : prix d'achat d'une pièce sanitaire (refacturée en « main-d'œuvre pièces »). Plafond : maximum par ligne de fiche.</span>
+          <span class="sx-aide">Vous saisissez le prix facturé ; le temps n'entre pas dans le calcul, il sert de repère.
+            Prix pièce : prix d'achat d'une pièce sanitaire (refacturée en « main-d'œuvre pièces »). Plafond : maximum par ligne de fiche.
+            « + prix pièce » / « + plafond » apparaissent au survol d'une ligne. Les réf. non utilisées ne sont pas proposées sur les fiches.</span>
         </section>
 
         <section class="sx-section" aria-labelledby="ot-t-forf">
@@ -2131,7 +2129,7 @@ Object.assign(App, {
       <strong style="font-size:16px;">Essai à ${_otQte(e)} €/h — rien n'est encore enregistré.</strong>
       <span>• <strong>${ef.refs} réf. et ${ef.forfaits} forfaits ${sens}</strong> : en jaune dans les tableaux, ancien prix barré → nouveau prix.
         Filtre « Changent » pour ne voir qu'eux.</span>
-      <span>• <strong>${ef.imposes} prix en dur ne bougent pas</strong> : en orange, à revoir après l'application.</span>
+      <span>• <strong>${ef.imposes} prix fixes ne bougent pas</strong> : en orange, à revoir après l'application.</span>
       <span>• Les fiches déjà validées gardent leurs prix. La grille actuelle est photographiée avant le changement.</span>
       <div class="sx-ligne-champs" style="margin-top:4px;">
         <button type="button" class="sx-btn sx-btn-discret" onclick="document.getElementById('ot-taux').value='${_otValeurCase(actuel, true)}';App._otAppliquerEssai('${actuel}')">Revenir à ${_otQte(actuel)} €/h</button>
@@ -2141,12 +2139,12 @@ Object.assign(App, {
 
   async _otAppliquerTaux(taux) {
     const ok = await this._otConfirmer({ titre: `Appliquer ${_otQte(taux)} €/h ?`, ok: 'Appliquer',
-      texte: 'Les tarifs au temps, en montant de base et les forfaits sont recalculés. Les fiches déjà validées gardent leurs prix. Pensez à revoir les prix en dur.' });
+      texte: 'Les prix « suit le taux » et les forfaits sont recalculés. Les fiches déjà validées gardent leurs prix. Pensez à revoir les prix fixes.' });
     if (!ok) return;
     try {
       const d = await this._otPost({ action: 'ot_tarif', type: 'parametre', cle: 'taux_horaire', valeurs: { valeur: taux } });
       this.toast(`✓ ${_otQte(taux)} €/h appliqué · ${d.apres?.tarifs_recalcules ?? '?'} tarifs recalculés · photo n° ${d.apres?.photo ?? '?'} de l'ancienne grille`, 5000);
-      S.ot.tarifsVue.filtre = 'impose';   // ensuite : revoir les prix en dur
+      S.ot.tarifsVue.filtre = 'impose';   // ensuite : revoir les prix fixes
       await this.otTarifsInit();
     } catch (e) {
       this.toast('Changement impossible : ' + e.message, 4000);
@@ -2154,6 +2152,23 @@ Object.assign(App, {
   },
 
   /* ─ Références ─ */
+  // 2026-11-30 : « Au temps » fusionné dans « Suit le taux » (mode base) : on saisit le PRIX, le temps n'est qu'un repère
+  // (€/h réel). Catégories d'affichage : base (suit le taux), impose (prix fixe), sani (pièce sanitaire, prix pièce),
+  // passe (SON-0100/0101/0102), vide (non utilisée : aucun tarif, pas proposée sur les fiches).
+
+  _otCatRef(r) {
+    if (r.mode === 'base' || r.mode === 'temps') return 'base';
+    if (r.mode === 'impose') return 'impose';
+    if (r.mode === 'heure' || r.mode === 'minute' || r.ref === 'SON-0100') return 'passe';
+    return this._otNonUtilisee(r) ? 'vide' : 'sani';
+  },
+  // Réf. non utilisée : sans calcul, hors SON-, sans prix pièce (le prix pièce n'est pas envoyé aux non-admins : le test SON- suffit).
+  _otNonUtilisee(r) { return !r.mode && !/^SON-/.test(r.ref) && !(Number(r.prix_piece) > 0); },
+  // Prix d'après un temps (ancienne règle de la matrice, pour proposer un prix à une nouvelle réf.)
+  _otPrixDuTemps(temps) {
+    const p = S.ot.tarifs.parametres, tb = Number(p.taux_base);
+    return temps > 0 ? this._otArrondiSup(Math.ceil(temps * tb / 60 - 0.000001) * Number(p.taux_horaire) / tb) : null;
+  },
 
   _otRendreRefsTarifs() {
     const z = document.getElementById('ot-refs-tarifs');
@@ -2162,7 +2177,8 @@ Object.assign(App, {
     const f = S.ot.tarifsVue.filtre;
     const toutes = S.ot.tarifs.references || [];
     const res = toutes
-      .filter(r => f === 'tout' || (f === 'aucun' ? !r.mode : f === 'change' ? (this._otPrixEssai(r) ?? Number(r.mo)) !== Number(r.mo) : r.mode === f))
+      .filter(r => { const c = this._otCatRef(r);
+        return f === 'tout' ? c !== 'vide' || !!q : f === 'change' ? (this._otPrixEssai(r) ?? Number(r.mo)) !== Number(r.mo) : c === f; })
       .filter(r => !q || r.ref.toLowerCase().startsWith(q) || (r.description || '').toLowerCase().includes(q) || (r.categorie || '').toLowerCase().includes(q))
       .sort((a, b) => (b.ref.toLowerCase() === q) - (a.ref.toLowerCase() === q) || a.ref.localeCompare(b.ref, 'fr', { numeric: true }));
     const saisie = S.ot.tarifsVue.recherche.trim();
@@ -2170,63 +2186,115 @@ Object.assign(App, {
     const creable = saisie && /^[A-Za-z0-9-]{1,20}$/.test(saisie) && /\d/.test(saisie) && !toutes.some(r => r.ref.toLowerCase() === q);
     S.ot.tarifsVue.affichees = res.map(r => r.ref);
     const lignes = res.map((r, k) => this._otHtmlLigneTarif(r, k)).join('');
-    const nouvelle = creable ? this._otHtmlLigneTarif({ ref: saisie.toUpperCase(), description: '', mode: 'temps', nouvelle: true }, 'n') : '';
-    z.innerHTML = `<table class="sx-table sx-grille sx-serre" style="min-width:1000px;">
+    const nouvelle = creable ? this._otHtmlLigneTarif({ ref: saisie.toUpperCase(), description: '', mode: 'base', nouvelle: true }, 'n') : '';
+    const essai = S.ot.tarifsVue.essai;
+    z.innerHTML = `<table class="sx-table sx-grille sx-serre ot-tarifs-refs" style="min-width:980px;">
       <thead><tr><th scope="col">Réf.</th><th scope="col">Désignation</th><th scope="col" class="sx-centre">Calcul</th>
-        <th scope="col" class="sx-centre">Temps de pose<br>(min)</th><th scope="col" class="sx-centre">Base €<br>(à ${_otQte(S.ot.tarifs.parametres.taux_base)} €/h)</th>
-        <th scope="col" class="sx-centre">MO facturée €</th><th scope="col" class="sx-centre">Prix pièce €</th><th scope="col" class="sx-centre">Plafond €</th>
+        <th scope="col" class="sx-centre">Prix facturé €<br><span class="sx-aide">à ${_otQte(S.ot.tarifs.parametres.taux_horaire)} €/h</span></th>
+        <th scope="col" class="sx-centre">Temps de pose<br><span class="sx-aide">repère (min)</span></th>
+        <th scope="col" class="sx-centre">€/h réel${essai ? `<br><span class="sx-aide">à ${_otQte(essai)} €/h</span>` : ''}</th>
+        <th scope="col" class="sx-centre">Prix pièce · plafond €</th>
         <th scope="col"><span class="sx-sr">Enregistrer</span></th></tr></thead>
       <tbody>${lignes}${nouvelle}
-        ${!res.length && !creable ? '<tr><td colspan="9" class="sx-centre sx-aide">Aucune réf. ici. Tapez une réf. pour la créer.</td></tr>' : ''}
+        ${!res.length && !creable ? '<tr><td colspan="8" class="sx-centre sx-aide">Aucune réf. ici. Tapez une réf. pour la créer.</td></tr>' : ''}
       </tbody></table>`;
   },
 
   _otHtmlLigneTarif(r, k) {
-    const modes = [['temps', 'Au temps'], ['base', 'Montant de base'], ['impose', 'Prix en dur'], ['', 'Sans MO']];
-    const special = r.mode === 'heure' || r.mode === 'minute';
-    const impose = r.mode === 'impose';
+    const cat = r.nouvelle ? 'base' : this._otCatRef(r);
+    const special = cat === 'passe';
+    const modes = [['base', 'Suit le taux'], ['impose', 'Prix fixe'], ['sani', 'Pièce sanitaire'], ['vide', 'Non utilisée']];
     // Cases numériques avec flèches : montants au centime (pas de 0,50 = l'arrondi des MO), temps en minutes entières.
     const caseNum = (id, val, actif, { pas = '0.5', prix = true } = {}) => `<input id="${id}" class="sx-case sx-case-num" style="${actif ? '' : 'display:none;'}"
       type="number" min="0" step="${pas}" value="${_otValeurCase(val, prix)}" oninput="App._otTarifSaisi('${k}')">`;
     const essai = this._otPrixEssai(r);
     const change = essai !== null && essai !== Number(r.mo);
-    const avantApres = `<s class="sx-aide">${_otPrix(r.mo)}</s> → <strong>${_otPrix(essai)}</strong>`;
-    return `<tr id="ot-tr-${k}" class="${change ? 'sx-tr-change' : impose ? 'sx-tr-impose' : ''}">
+    const avecPrix = cat === 'base' || cat === 'impose';
+    const pp = Number(r.prix_piece) > 0 || cat === 'sani', pl = r.mo_plafond !== null && r.mo_plafond !== undefined;
+    const plus = (champ, nom) => `<button type="button" class="sx-btn sx-btn-discret ot-plus" id="ot-tr-plus-${champ}-${k}"
+      style="height:24px;padding:0 6px;font-size:12px;" onclick="App._otTarifPlus('${k}','${champ}')">+ ${nom}</button>`;
+    let calcul, prixHtml;
+    if (special) {
+      calcul = `<span class="sx-aide">${r.mode === 'heure' ? '= taux horaire' : r.mode === 'minute' ? '= taux ÷ 60' : 'calculée sur la fiche'}</span>`;
+      prixHtml = r.ref === 'SON-0100' ? '<span class="sx-aide">—</span>'
+        : change ? `<s class="sx-aide">${_otPrix(r.mo)}</s> → <strong>${_otPrix(essai)}</strong>` : `<strong>${_otPrix(r.mo)}</strong>`;
+    } else {
+      calcul = `<label for="ot-tr-mode-${k}" class="sx-sr">Calcul</label><select id="ot-tr-mode-${k}" class="sx-select" style="height:28px;font-size:13px;padding:0 4px;border-radius:8px;"
+        onchange="App._otTarifSaisi('${k}')">${modes.map(([v, l]) => `<option value="${v}"${cat === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      prixHtml = `${caseNum('ot-tr-prix-' + k, r.mo, avecPrix)}<span class="sx-aide" id="ot-tr-info-${k}" style="display:block;">${this._otInfoPrix(cat, r.mo, essai)}</span>`;
+    }
+    return `<tr id="ot-tr-${k}" class="${change ? 'sx-tr-change' : cat === 'impose' ? 'sx-tr-impose' : cat === 'vide' ? 'ot-tr-vide' : ''}">
       <td><span class="sx-ref">${_otEsc(r.ref)}</span></td>
       <td>${r.nouvelle ? `<label for="ot-tr-desc-${k}" class="sx-sr">Désignation</label><input id="ot-tr-desc-${k}" class="sx-champ" style="width:100%;height:34px;" placeholder="Nouvelle réf. — désignation (vide = celle du Stock)">`
         : _otDesig(r.description, r.categorie && r.categorie !== '-' ? `<span class="sx-etiquette sx-e-bloc">${_otEsc(r.categorie)}</span>` : '')}</td>
-      <td class="sx-centre">${special ? `<span class="sx-aide">${r.mode === 'heure' ? '= taux horaire' : '= taux ÷ 60'}</span>`
-        : `<label for="ot-tr-mode-${k}" class="sx-sr">Calcul</label><select id="ot-tr-mode-${k}" class="sx-select" style="height:28px;font-size:13px;padding:0 4px;border-radius:8px;"
-            onchange="App._otTarifSaisi('${k}')">${modes.map(([v, l]) => `<option value="${v}"${(r.mode || '') === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`}</td>
-      <td class="sx-centre">${special ? '' : caseNum('ot-tr-tps-' + k, r.temps_min, true, { pas: '1', prix: false })}</td>
-      <td class="sx-centre">${special ? '' : `${caseNum('ot-tr-base-' + k, r.mode === 'base' ? r.mo_base : null, r.mode === 'base')}
-        <span class="sx-aide" id="ot-tr-bcalc-${k}">${r.mode === 'temps' ? _otPrix(r.mo_base) : ''}</span>`}</td>
-      <td class="sx-centre" style="white-space:nowrap;">${special ? (change ? avantApres : `<strong>${_otPrix(r.mo)}</strong>`)
-        : `<strong id="ot-tr-mo-${k}" style="${impose ? 'display:none;' : ''}">${change ? avantApres : r.mo !== null && r.mo !== undefined ? _otPrix(r.mo) : '—'}</strong>
-        ${caseNum('ot-tr-prix-' + k, impose ? r.mo : null, impose)}${impose && S.ot.tarifsVue.essai ? ' <span class="sx-badge sx-badge-prevu">à revoir</span>' : ''}`}</td>
-      <td class="sx-centre">${caseNum('ot-tr-pp-' + k, r.prix_piece, true, { pas: '0.01' })}</td>
-      <td class="sx-centre">${caseNum('ot-tr-pl-' + k, r.mo_plafond, true, { pas: '1' })}</td>
+      <td class="sx-centre">${calcul}</td>
+      <td class="sx-centre" style="white-space:nowrap;">${prixHtml}</td>
+      <td class="sx-centre" style="white-space:nowrap;">${special ? '' : `${caseNum('ot-tr-tps-' + k, r.temps_min > 0 ? r.temps_min : null, avecPrix, { pas: '1', prix: false })}
+        <button type="button" class="sx-btn sx-btn-discret" id="ot-tr-sug-${k}" style="display:none;height:24px;padding:0 6px;font-size:12px;"
+          onclick="App._otTarifSuggestion('${k}')"></button>`}</td>
+      <td class="sx-centre" id="ot-tr-eh-${k}">${special ? '' : this._otHtmlEh(cat, change ? essai : r.mo, r.temps_min)}</td>
+      <td class="sx-centre" style="white-space:nowrap;">${caseNum('ot-tr-pp-' + k, r.prix_piece, pp, { pas: '0.01' })}${pp ? '' : plus('pp', 'prix pièce')}
+        ${caseNum('ot-tr-pl-' + k, r.mo_plafond, pl, { pas: '1' })}${pl ? '' : plus('pl', 'plafond')}</td>
       <td><button type="button" class="sx-btn ${r.nouvelle ? 'sx-btn-principal' : 'sx-btn-second'} ot-enreg" style="height:28px;padding:0 10px;font-size:13px;border-radius:8px;"
         ${r.nouvelle ? '' : 'disabled'} onclick="App._otEnregistrerRef('${k}')">${r.nouvelle ? 'Créer' : 'Enregistrer'}</button></td>
     </tr>`;
   },
 
-  // Saisie dans une ligne : cases utiles selon le calcul choisi, MO recalculée à l'écran, bouton actif.
+  _otInfoPrix(cat, prix, essai) {
+    if (cat === 'base') return essai !== null && essai !== undefined && essai !== Number(prix)
+      ? `→ <strong>${_otPrix(essai)}</strong> à ${_otQte(S.ot.tarifsVue.essai)} €/h` : 'suit le taux';
+    if (cat === 'impose') return S.ot.tarifsVue.essai ? '<span class="sx-badge sx-badge-prevu">à revoir</span>' : 'ne suit pas le taux';
+    if (cat === 'sani') return 'pas de MO · pièce seule';
+    if (cat === 'vide') return 'non utilisée';
+    return '';
+  },
+
+  // €/h réel = prix ÷ temps × 60, en jaune s'il s'écarte du taux (+25 % / −10 %).
+  _otHtmlEh(cat, prix, temps) {
+    if (!(cat === 'base' || cat === 'impose') || !(Number(temps) > 0) || prix === null || prix === undefined || prix === '') return '<span class="sx-aide">—</span>';
+    const t = Number(S.ot.tarifsVue.essai || S.ot.tarifs.parametres.taux_horaire);
+    const e = Number(prix) / Number(temps) * 60;
+    const ecart = e > t * 1.25 || e < t * 0.9;
+    return `<span title="${_otQte(Math.round(e * 10) / 10)} €/h pour ${_otQte(temps)} min" style="${ecart ? 'background:#FFF3B0;padding:1px 6px;border-radius:6px;font-weight:700;' : ''}">${_otQte(Math.round(e))} €/h</span>`;
+  },
+
+  _otTarifPlus(k, champ) {
+    const c = document.getElementById(`ot-tr-${champ}-${k}`), b = document.getElementById(`ot-tr-plus-${champ}-${k}`);
+    if (c) { c.style.display = ''; c.focus(); }
+    if (b) b.remove();
+  },
+
+  _otTarifSuggestion(k) {
+    const v = this._otPrixDuTemps(this._otLireMontant('ot-tr-tps-' + k).val);
+    const c = document.getElementById('ot-tr-prix-' + k);
+    if (c && v !== null) { c.value = _otValeurCase(v, true); this._otTarifSaisi(k); }
+  },
+
+  // Saisie dans une ligne : cases utiles selon le calcul choisi, €/h réel recalculé, bouton actif.
   _otTarifSaisi(k) {
-    const mode = document.getElementById('ot-tr-mode-' + k)?.value ?? null;
-    const vis = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
-    vis('ot-tr-base-' + k, mode === 'base');
-    const prix = document.getElementById('ot-tr-prix-' + k);
-    const mo = document.getElementById('ot-tr-mo-' + k);
-    if (prix) prix.style.display = mode === 'impose' ? '' : 'none';
-    if (mo) mo.style.display = mode === 'impose' ? 'none' : '';
+    const sel = document.getElementById('ot-tr-mode-' + k);
     const tr = document.getElementById('ot-tr-' + k);
-    if (tr && !tr.classList.contains('sx-tr-change')) tr.className = mode === 'impose' ? 'sx-tr-impose' : '';
-    const temps = this._otLireMontant('ot-tr-tps-' + k).val, base = this._otLireMontant('ot-tr-base-' + k).val;
-    const tb = Number(S.ot.tarifs.parametres.taux_base);
-    const bcalc = document.getElementById('ot-tr-bcalc-' + k);
-    if (bcalc) bcalc.textContent = mode === 'temps' && temps > 0 ? _otPrix(Math.ceil(temps * tb / 60 - 0.000001)) : '';
-    if (mo) { const v = this._otMoCalculee(mode || null, temps, base); mo.textContent = mode ? (v === null ? '?' : _otPrix(v)) : '—'; }
+    if (sel) {
+      const cat = sel.value, avecPrix = cat === 'base' || cat === 'impose';
+      const vis = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+      vis('ot-tr-prix-' + k, avecPrix);
+      vis('ot-tr-tps-' + k, avecPrix);
+      if (cat === 'sani') { vis('ot-tr-pp-' + k, true); document.getElementById('ot-tr-plus-pp-' + k)?.remove(); }
+      if (tr && !tr.classList.contains('sx-tr-change')) tr.className = cat === 'impose' ? 'sx-tr-impose' : cat === 'vide' ? 'ot-tr-vide' : '';
+      const prix = this._otLireMontant('ot-tr-prix-' + k).val, temps = this._otLireMontant('ot-tr-tps-' + k).val;
+      const info = document.getElementById('ot-tr-info-' + k);
+      if (info) info.innerHTML = this._otInfoPrix(cat, prix, cat === 'base' && S.ot.tarifsVue.essai && prix !== null
+        ? this._otArrondiSup(prix * S.ot.tarifsVue.essai / Number(S.ot.tarifs.parametres.taux_horaire)) : null);
+      const eh = document.getElementById('ot-tr-eh-' + k);
+      if (eh) eh.innerHTML = this._otHtmlEh(cat, prix, temps);
+      // Nouvelle réf. (ou prix vide) : prix proposé d'après le temps, à accepter ou corriger.
+      const sug = document.getElementById('ot-tr-sug-' + k);
+      if (sug) {
+        const v = avecPrix && prix === null ? this._otPrixDuTemps(temps) : null;
+        sug.style.display = v === null ? 'none' : '';
+        sug.textContent = v === null ? '' : `prix d'après le temps : ${_otPrix(v)}`;
+      }
+    }
     const b = tr?.querySelector('.ot-enreg');
     if (b) b.disabled = false;
   },
@@ -2235,19 +2303,25 @@ Object.assign(App, {
     const nouvelle = k === 'n';
     const ref = nouvelle ? S.ot.tarifsVue.recherche.trim().toUpperCase() : S.ot.tarifsVue.affichees[Number(k)];
     if (!ref) return;
+    const r = nouvelle ? null : (S.ot.tarifs.references || []).find(x => x.ref === ref);
     const sel = document.getElementById('ot-tr-mode-' + k);
     const valeurs = {};
-    const lire = (cle, id) => { const v = this._otLireMontant(id); if (!v.ok) throw new Error('Montant invalide'); valeurs[cle] = v.val; };
+    const lire = id => { const v = this._otLireMontant(id); if (!v.ok) throw new Error('Montant invalide'); return v.val; };
     try {
       if (sel) {
-        const mode = sel.value || null;
-        valeurs.mode = mode;
-        lire('temps_min', 'ot-tr-tps-' + k);
-        if (mode === 'base')   lire('mo_base', 'ot-tr-base-' + k);
-        if (mode === 'impose') lire('mo', 'ot-tr-prix-' + k);
+        const cat = sel.value;
+        valeurs.mode = cat === 'base' || cat === 'impose' ? cat : null;
+        if (cat === 'base' || cat === 'impose') {
+          const prix = lire('ot-tr-prix-' + k);
+          if (prix === null) throw new Error('Indiquez le prix');
+          valeurs.temps_min = lire('ot-tr-tps-' + k);
+          // « Suit le taux » : prix renvoyé seulement s'il change (la base enregistrée reste exacte sinon)
+          if (cat === 'impose' || !r || this._otCatRef(r) !== 'base' || prix !== Number(r.mo)) valeurs.mo = prix;
+        }
+        if (cat === 'vide') valeurs.prix_piece = null;
       }
-      lire('prix_piece', 'ot-tr-pp-' + k);
-      lire('mo_plafond', 'ot-tr-pl-' + k);
+      if (!sel || sel.value !== 'vide') valeurs.prix_piece = lire('ot-tr-pp-' + k);
+      valeurs.mo_plafond = lire('ot-tr-pl-' + k);
     } catch (e) { this.toast(e.message); return; }
     if (nouvelle) {
       const desc = document.getElementById('ot-tr-desc-n')?.value.trim();
@@ -2342,7 +2416,7 @@ Object.assign(App, {
     if (!z || !ph) return;
     const auj = new Map((S.ot.tarifs.references || []).map(r => [r.ref, r]));
     const ajF = new Map((S.ot.tarifs.forfaits || []).map(f => [f.lettre, f]));
-    const modes = { temps: 'au temps', base: 'montant de base', impose: 'prix en dur', heure: 'à l\'heure', minute: 'à la minute' };
+    const modes = { temps: 'au temps', base: 'suit le taux', impose: 'prix fixe', heure: 'à l\'heure', minute: 'à la minute' };
     const q = S.ot.tarifsVue.rechPhoto.trim().toLowerCase();
     const lignes = [
       ...(ph.forfaits || []).map(f => ({ cle: f.lettre, nom: 'Forfait ' + f.lettre, desc: f.intitule, mode: '', avant: f.mo, maint: ajF.get(f.lettre)?.mo })),
@@ -2378,7 +2452,7 @@ Object.assign(App, {
             || `<tr><td colspan="5" class="sx-centre sx-aide">${S.ot.tarifsVue.diffPhoto ? 'Aucune différence avec aujourd\'hui.' : 'Rien trouvé.'}</td></tr>`}</tbody>
         </table></div>
       <span class="sx-aide">${nbDiff} lignes photographiées. Pour revenir à ce taux : tapez ${_otQte(ph.taux_horaire)} €/h en haut puis « Appliquer » —
-        les prix calculés reviennent d'eux-mêmes ; les prix en dur modifiés depuis se remettent à la main (journal).</span>
+        les prix calculés reviennent d'eux-mêmes ; les prix fixes modifiés depuis se remettent à la main (journal).</span>
     </div>`;
   },
 
@@ -2390,7 +2464,7 @@ Object.assign(App, {
     if (!j.length) return '<div class="sx-vide">Aucun changement de tarif pour l\'instant.</div>';
     const champs = { mode: 'calcul', temps_min: 'temps', mo_base: 'base', mo: 'MO', prix_piece: 'prix pièce', mo_plafond: 'plafond',
                      valeur: 'valeur', description: 'désignation', intitule: 'intitulé' };
-    const modes = { temps: 'au temps', base: 'montant de base', impose: 'prix en dur', heure: 'à l\'heure', minute: 'à la minute' };
+    const modes = { temps: 'au temps', base: 'suit le taux', impose: 'prix fixe', heure: 'à l\'heure', minute: 'à la minute' };
     const types = { reference: 'Réf.', forfait: 'Forfait', parametre: 'Paramètre' };
     const nomsParams = { majoration_pieces: 'coefficient pièces', taux_horaire: 'taux horaire', taux_base: 'ancien taux', essai: 'mode essai' };
     const fmt = (c, v) => v === null || v === undefined || v === '' ? 'vide' : c === 'mode' ? (modes[v] || v)

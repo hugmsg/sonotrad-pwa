@@ -349,6 +349,11 @@ body.socle { background: var(--sx-fond); }
 /* Effet d'un taux essayé : lignes qui changent en jaune ; prix en dur en orange */
 .sx-table tr.sx-tr-change td { background: #FFF3B0; }
 .sx-table tr.sx-tr-impose td { background: var(--sx-orange-fond); }
+/* Tarifs › Références (2026-11-30) : réf. non utilisées grisées ; « + prix pièce / + plafond » au survol */
+.sx-table tr.ot-tr-vide td { color: var(--sx-gris, #6B7480); }
+.ot-tarifs-refs .ot-plus { visibility: hidden; }
+.ot-tarifs-refs tr:hover .ot-plus, .ot-tarifs-refs .ot-plus:focus { visibility: visible; }
+@media (hover: none) { .ot-tarifs-refs .ot-plus { visibility: visible; } }
 .sx-serre .sx-desig-boite { flex-wrap: nowrap; max-width: 420px; }
 
 /* ── Saisie rapide au clavier (fiche d'opérations, PC) ─────────────────────── */
