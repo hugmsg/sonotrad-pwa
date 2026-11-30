@@ -321,7 +321,19 @@ Object.assign(App, {
       const r = await this._otPost({ action: 'exp_verifier', numeros: items.map(it => it.d.numero) }, 60000);
       ver = r.lignes || [];
     } catch (e) { this.toast('Contrôle impossible : ' + e.message, 6000); }
-    items.forEach((it, i) => { it.ver = ver[i] || null; this._expAlertes(it); });
+    items.forEach((it, i) => { it.ver = ver[i] || null; });
+    // Toutes les lignes : un n° corrigé peut créer ou défaire un groupe de versions au même n°.
+    ((S.exp && S.exp.imp && S.exp.imp.items) || items).forEach(it => this._expAlertes(it));
+  },
+
+  // Réception du PDF d'où vient la ligne : date du mail (Commandes reçues), sinon date en tête du nom de fichier.
+  // tri = true → texte triable ; sinon « reçu le 12/10 15h07 » (ou le nom du fichier).
+  _expQuand(it, tri = false) {
+    const r = ((S.exp && S.exp.imp && S.exp.imp.recues) || []).find(x => x.nom === it.fichier);
+    const m = String(it.fichier || '').match(/^(\d{4}-\d{2}-\d{2}) (\d{2})h(\d{2})/);
+    const iso = r && r.recu ? r.recu : m ? m[1] + 'T' + m[2] + ':' + m[3] : '';
+    if (tri) return iso + '|' + String(it.id).padStart(4, '0');
+    return iso ? 'reçu le ' + _recDate(iso) : it.fichier;
   },
 
   _expAlertes(it) {
@@ -330,9 +342,23 @@ Object.assign(App, {
     if (d.recond) bloque('Commande de reconditionnement (fournisseur SONOTRAD) : à importer dans Reconditionnement › Commandes');
     else if (!d.transport && !it.corrige) attention('Fournisseur MESNAGER TRANSPORTS non lu : vérifier que c’est bien un ordre d’expédition');
     if (!d.numero || !/^[0-9A-Za-z-]{4,20}$/.test(d.numero)) bloque('N° de commande illisible');
-    if (it.ver && it.ver.deja) bloque('Déjà enregistrée le ' + new Date(it.ver.deja.le).toLocaleDateString('fr-FR') + (it.ver.deja.par ? ' par ' + it.ver.deja.par : ''));
-    const jumeaux = ((S.exp && S.exp.imp && S.exp.imp.items) || []).filter(x => x !== it && x.d && x.d.numero && x.d.numero === d.numero);
-    if (jumeaux.some(x => x.id < it.id)) bloque('En double dans cet import (déjà lu plus haut)');
+    if (it.ver && it.ver.deja) bloque('Déjà enregistrée le ' + new Date(it.ver.deja.le).toLocaleDateString('fr-FR') + (it.ver.deja.par ? ' par ' + it.ver.deja.par : '')
+      + ' : comparez, puis « Mettre à jour l’ordre enregistré » si ce PDF est la bonne version (la LV n’est pas touchée), sinon classez-le sans import');
+    // Même n° dans plusieurs PDF de l'import (annule et remplace, renvoi) : AUCUNE version ne passe tant que la bonne
+    // n'est pas choisie (« Garder celle-ci ») ; les autres sont alors classées sans import (2026-11-30).
+    it.ecarte = false;
+    const tous = (S.exp && S.exp.imp && S.exp.imp.items) || [];
+    const jumeaux = d.numero ? tous.filter(x => x !== it && !x.enregistre && x.d && x.d.numero === d.numero) : [];
+    if (jumeaux.length && !(it.ver && it.ver.deja)) {
+      const groupe = [it, ...jumeaux];
+      const garde = groupe.find(x => x.garde === d.numero);
+      const recent = groupe.slice().sort((a, b) => this._expQuand(b, true).localeCompare(this._expQuand(a, true)))[0];
+      if (garde === it) info('Version gardée parmi ' + groupe.length + ' PDF au même n° : '
+        + (groupe.length > 2 ? 'les autres seront classés' : 'l’autre sera classé') + ' sans import après l’enregistrement');
+      else if (garde) { it.ecarte = true; bloque('Version écartée (version gardée : ' + this._expQuand(garde) + ') : PDF classé sans import après l’enregistrement de la version gardée'); }
+      else bloque('Même n° dans ' + groupe.length + ' PDF de cet import (' + groupe.map(x => this._expQuand(x)).join(', ')
+        + ') : comparez-les, puis « Garder celle-ci » sur la bonne version' + (recent === it ? ' — c’est la plus récente' : ''));
+    }
     if (!d.modules.length) bloque('Aucun module lu dans les Commentaires');
     if (!d.agence) attention('Agence non lue (« POUR … »)');
     if (!d.bt) attention('N° du bon de transfert non lu');
@@ -395,9 +421,64 @@ Object.assign(App, {
             return `<div><b>${_otEsc(mo.code || '?')}</b> <span class="sx-aide">${_otEsc(mo.ref)} · ${_otEsc(this._expEtapeTexte(m))}</span></div>`; }).join('') || '—'}</td>
           <td class="cd-alertes">${it.alertes.length ? it.alertes.map(x => `<div class="${niv[x.niv]}">${_otEsc(x.texte)}</div>`).join('') : '<span class="cd-ok">✓ Conforme</span>'}
             ${it.erreurEnr ? `<div class="cd-al-bloque">Enregistrement : ${_otEsc(it.erreurEnr)}</div>` : ''}</td>
-          <td class="cd-fin"><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expCorriger(${it.id})">Vérifier / corriger…</button></td>
+          <td class="cd-fin"><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expCorriger(${it.id})">Vérifier / corriger…</button>
+            ${this._expGroupe(it).length > 1 ? (it.garde === d.numero
+              ? `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expGarder(${it.id}, false)">Revenir au choix</button>`
+              : `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expGarder(${it.id}, true)"><b>Garder celle-ci</b></button>`) : ''}
+            ${it.ver && it.ver.deja ? `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expMettreAJour(${it.id})"><b>Mettre à jour l’ordre enregistré…</b></button>` : ''}</td>
         </tr>`;
       }).join('')}</tbody></table></div>${ign}`;
+  },
+
+  // Lignes de l'import (non enregistrées, pas déjà en base) qui portent le même n° que it.
+  _expGroupe(it) {
+    const n = it.d && it.d.numero;
+    if (!n || (it.ver && it.ver.deja)) return [];
+    return S.exp.imp.items.filter(x => !x.enregistre && x.d && x.d.numero === n && !(x.ver && x.ver.deja));
+  },
+
+  // Choix de la bonne version parmi les PDF au même n° (on = garder celle-ci ; off = revenir au choix).
+  expGarder(id, on) {
+    const it = S.exp.imp.items.find(x => x.id === id);
+    if (!it) return;
+    this._expGroupe(it).forEach(x => { x.garde = ''; x.coche = false; });
+    if (on) it.garde = it.d.numero;
+    S.exp.imp.items.forEach(x => this._expAlertes(x));
+    this._expRendre();
+  },
+
+  // Ordre déjà enregistré + PDF plus récent (renvoi, annule et remplace) : on reporte ce PDF sur l'ordre existant
+  // (exp_modifier avec le PDF), sans annuler l'ordre ni la LV déjà faite.
+  async expMettreAJour(id) {
+    const it = S.exp.imp.items.find(x => x.id === id);
+    if (!it || !it.ver || !it.ver.deja) return;
+    if (!S.exp.liste) await this._expCharger(true);
+    const x = (S.exp.liste || []).find(e => e.id === it.ver.deja.id) || (S.exp.liste || []).find(e => e.numero === it.d.numero && e.statut !== 'annulee');
+    if (!x) return this.toast('Ordre ' + it.d.numero + ' introuvable : actualisez la liste', 5000);
+    const val = v => _otEsc(v == null || v === '' ? '—' : v);
+    const mods = l => (l || []).map(m => (m.code || '?') + ' (' + m.ref + ')').join(', ');
+    const lignes = [['Modules', mods(x.modules), mods(it.d.modules)], ['BT', x.bt, it.d.bt], ['Destination', x.destination, it.d.destination],
+      ['Agence', x.agence, it.d.agence], ['À partir du', _cdeEbpDate(x.a_partir_du), _cdeEbpDate(it.d.a_partir_du)]];
+    const aide = `L’ordre <b>${_otEsc(x.numero)}</b> enregistré le ${new Date(x.cree_le).toLocaleDateString('fr-FR')} prend les valeurs ci-dessous et ce PDF
+      (${_otEsc(this._expQuand(it))}) ; l’ancien PDF reste sur le Drive, marqué « REMPLACÉ ». <b>La LV déjà faite n’est pas modifiée</b> :
+      si les modules changent, vérifiez-la.
+      <table class="cd-tableau" style="margin-top:6px;"><thead><tr><th></th><th>Enregistré</th><th>Ce PDF</th></tr></thead><tbody>
+      ${lignes.map(([n, a, b]) => `<tr${String(a || '') !== String(b || '') ? ' style="background:#FFF3B0;"' : ''}><td>${n}</td><td>${val(a)}</td><td>${val(b)}</td></tr>`).join('')}
+      </tbody></table>`;
+    const v = await this._expFenetre({ titre: 'Mettre à jour l’ordre ' + x.numero + ' avec ce PDF', aide, d: it.d, it, numeroModifiable: false });
+    if (!v) return;
+    this.toast('⏳ Mise à jour de l’ordre ' + x.numero + '…', 90000);
+    try {
+      const r = await this._otPost({ action: 'exp_modifier', id: x.id, expedition: this._expCharge(Object.assign({}, it.d, v), it.source), pdf: it.b64, nom: it.fichier }, 120000);
+      const notes = this._expNotesPlanning(x.numero, r.planning);
+      it.enregistre = true;
+      const imp = S.exp.imp;
+      await this._recApresEnregistrement(imp, imp.items);
+      imp.items = imp.items.filter(y => !y.enregistre);
+      this.toast('✓ Ordre ' + x.numero + ' mis à jour avec ce PDF' + (notes.length ? ' — ' + notes.join(' ; ') : ''), notes.length ? 9000 : 4000);
+      if (!imp.items.length) S.exp.imp = null;
+      await this._expCharger(true);
+    } catch (e) { this.toast('Mise à jour impossible : ' + e.message, 6000); }
   },
 
   expCocherTout() {
@@ -541,6 +622,10 @@ Object.assign(App, {
       } catch (e) { it.erreurEnr = e.message; }
     }
     imp.enCours = false;
+    // Versions écartées dont la bonne vient d'être enregistrée : traitées comme faites (PDF classé, ligne retirée).
+    imp.items.forEach(it => {
+      if (it.ecarte && imp.items.some(x => x.enregistre && x.garde && x.garde === it.d.numero)) it.enregistre = it.ecarteFait = true;
+    });
     await this._recApresEnregistrement(imp, imp.items);
     imp.items = imp.items.filter(it => !it.enregistre);
     const echecs = imp.items.filter(it => it.erreurEnr).length;
