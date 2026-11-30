@@ -342,8 +342,21 @@ Object.assign(App, {
     if (d.recond) bloque('Commande de reconditionnement (fournisseur SONOTRAD) : à importer dans Reconditionnement › Commandes');
     else if (!d.transport && !it.corrige) attention('Fournisseur MESNAGER TRANSPORTS non lu : vérifier que c’est bien un ordre d’expédition');
     if (!d.numero || !/^[0-9A-Za-z-]{4,20}$/.test(d.numero)) bloque('N° de commande illisible');
-    if (it.ver && it.ver.deja) bloque('Déjà enregistrée le ' + new Date(it.ver.deja.le).toLocaleDateString('fr-FR') + (it.ver.deja.par ? ' par ' + it.ver.deja.par : '')
-      + ' : comparez, puis « Mettre à jour l’ordre enregistré » si ce PDF est la bonne version (la LV n’est pas touchée), sinon classez-le sans import');
+    // Déjà enregistré : identique à ce PDF → rien à faire (ligne grise : PDF réimporté parce qu'un autre bon du même mail
+    // était resté bloqué) ; différent → bloqué, « Mettre à jour l'ordre enregistré… » (2026-11-30).
+    it.fait = false;
+    if (it.ver && it.ver.deja) {
+      const quand = new Date(it.ver.deja.le).toLocaleDateString('fr-FR') + (it.ver.deja.par ? ' par ' + it.ver.deja.par : '');
+      const x = (S.exp && S.exp.liste || []).find(e => e.id === it.ver.deja.id);
+      const ecarts = x ? this._expEcarts(x, d) : null;
+      if (ecarts && !ecarts.length) {
+        it.fait = true; it.ecarte = false; it.alertes = [{ niv: 'info', texte: 'Déjà enregistré le ' + quand + ', identique à ce PDF : rien à faire' }];
+        it.bloque = true; it.coche = false;
+        return;
+      }
+      bloque('Déjà enregistrée le ' + quand + (ecarts ? ', différente de ce PDF (' + ecarts.join(', ') + ')' : '')
+        + ' : « Mettre à jour l’ordre enregistré… » si ce PDF est la bonne version (la LV n’est pas touchée), sinon laissez cette ligne');
+    }
     // Même n° dans plusieurs PDF de l'import (annule et remplace, renvoi) : AUCUNE version ne passe tant que la bonne
     // n'est pas choisie (« Garder celle-ci ») ; les autres sont alors classées sans import (2026-11-30).
     it.ecarte = false;
@@ -387,13 +400,17 @@ Object.assign(App, {
     const imp = S.exp.imp;
     if (imp.etat === 'lecture') return `<div class="pb-ligne"><span id="cd-progression" class="cd-progression">${_otEsc(imp.progression || '')}</span></div>`;
     const prets = imp.items.filter(it => it.coche && !it.bloque).length;
-    const bloques = imp.items.filter(it => it.bloque).length;
+    const bloques = imp.items.filter(it => it.bloque && !it.fait).length;
+    const faits = imp.items.filter(it => it.fait).length;
+    const aRanger = [...new Set(imp.items.map(it => it.fichier))].filter(f => imp.items.filter(it => it.fichier === f).every(it => it.fait))
+      .filter(f => (imp.recues || []).some(r => r.nom === f)).length;
     return `<div class="pb-ligne">
       <span class="cd-resume"><b>${imp.items.length}</b> ordre${imp.items.length > 1 ? 's' : ''} lu${imp.items.length > 1 ? 's' : ''} ·
-        <span class="cd-ok">${prets} à enregistrer</span>${bloques ? ` · <span class="cd-bloque">${bloques} bloqué${bloques > 1 ? 's' : ''}</span>` : ''}
+        <span class="cd-ok">${prets} à enregistrer</span>${bloques ? ` · <span class="cd-bloque">${bloques} bloqué${bloques > 1 ? 's' : ''}</span>` : ''}${faits ? ` · ${faits} déjà enregistré${faits > 1 ? 's' : ''}` : ''}
         ${imp.ignorees.length ? ` · ${imp.ignorees.length} page${imp.ignorees.length > 1 ? 's' : ''} ignorée${imp.ignorees.length > 1 ? 's' : ''}` : ''}</span>
       <span class="cd-espace"></span>
       ${imp.items.some(it => !it.bloque && !it.coche) && !imp.enCours ? '<button type="button" class="pb-bouton" onclick="App.expCocherTout()" title="Coche toutes les lignes sans blocage (points d’attention compris)">Cocher tout ce qui n’est pas bloqué</button>' : ''}
+      ${aRanger && !imp.enCours ? `<button type="button" class="pb-bouton" onclick="App.expRangerFaits()" title="PDF dont tous les bons sont déjà enregistrés à l’identique">Ranger ${aRanger} PDF déjà enregistré${aRanger > 1 ? 's' : ''}</button>` : ''}
       <button type="button" class="pb-bouton" onclick="App.expAbandonner()">Abandonner</button>
       <button type="button" class="sx-btn sx-btn-principal" ${prets && !imp.enCours ? '' : 'disabled'} onclick="App.expEnregistrer()">${imp.enCours ? 'Enregistrement…' : 'Enregistrer ' + prets + ' ordre' + (prets > 1 ? 's' : '')}</button>
     </div>
@@ -411,7 +428,7 @@ Object.assign(App, {
       <thead><tr><th class="cd-case"></th><th>N° commande</th><th>Agence</th><th>À partir du</th><th>Modules</th><th>Contrôle</th><th></th></tr></thead><tbody>
       ${imp.items.map(it => {
         const d = it.d;
-        return `<tr class="${it.bloque ? 'cd-ligne-bloquee' : ''}">
+        return `<tr class="${it.fait ? 'cd-ligne-faite' : it.bloque ? 'cd-ligne-bloquee' : ''}">
           <td class="cd-case"><input type="checkbox" ${it.coche ? 'checked' : ''} ${it.bloque || imp.enCours ? 'disabled' : ''} aria-label="Enregistrer ${_otEsc(d.numero)}" onclick="App.expCocher(${it.id}, this.checked)"></td>
           <td><b>${_otEsc(d.numero || '?')}</b>${it.source === 'ocr' ? ' <span class="cd-badge">OCR</span>' : ''}
             <div class="sx-aide">${_otEsc([_cdeEbpDate(d.date_commande), d.bt ? 'BT ' + d.bt : 'BT ?'].filter(Boolean).join(' · '))}</div></td>
@@ -425,9 +442,33 @@ Object.assign(App, {
             ${this._expGroupe(it).length > 1 ? (it.garde === d.numero
               ? `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expGarder(${it.id}, false)">Revenir au choix</button>`
               : `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expGarder(${it.id}, true)"><b>Garder celle-ci</b></button>`) : ''}
-            ${it.ver && it.ver.deja ? `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expMettreAJour(${it.id})"><b>Mettre à jour l’ordre enregistré…</b></button>` : ''}</td>
+            ${it.ver && it.ver.deja && !it.fait ? `<br><button type="button" class="cd-lien" ${imp.enCours ? 'disabled' : ''} onclick="App.expMettreAJour(${it.id})"><b>Mettre à jour l’ordre enregistré…</b></button>` : ''}</td>
         </tr>`;
       }).join('')}</tbody></table></div>${ign}`;
+  },
+
+  // Différences entre un ordre enregistré et ce qui est lu sur un PDF (modules, BT) — [] si identiques.
+  _expEcarts(x, d) {
+    const cle = l => (l || []).map(m => String(m.ref || '').trim()).filter(Boolean).sort().join(',');
+    const e = [];
+    if (cle(x.modules) !== cle(d.modules)) e.push('modules');
+    if (String(x.bt || '').trim() !== String(d.bt || '').trim()) e.push('BT');
+    return e;
+  },
+
+  // PDF reçus dont tous les bons lus sont déjà enregistrés à l'identique : rangés dans « Traités ».
+  async expRangerFaits() {
+    const imp = S.exp.imp;
+    const fichiers = [...new Set(imp.items.map(it => it.fichier))].filter(f => imp.items.filter(it => it.fichier === f).every(it => it.fait));
+    const ids = (imp.recues || []).filter(r => fichiers.includes(r.nom)).map(r => r.id);
+    if (!ids.length) return;
+    const n = await this._recClasser(ids);
+    if (!n) return;
+    imp.recues = imp.recues.filter(r => !ids.includes(r.id));
+    imp.items = imp.items.filter(it => !fichiers.includes(it.fichier));
+    this.toast('✓ ' + n + ' PDF rangé' + (n > 1 ? 's' : '') + ' dans « Traités »');
+    if (!imp.items.length) S.exp.imp = null;
+    this._expRendre();
   },
 
   // Lignes de l'import (non enregistrées, pas déjà en base) qui portent le même n° que it.
