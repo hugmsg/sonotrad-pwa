@@ -1,6 +1,6 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    Fiche d'opérations CONTAINER (2026-11-18, maquette https://claude.ai/artifact/6rcWFsqcqBdYDPzxjUgx6b)
-   Fiches dont ot_fiches.modele = 'container' (ouvertes ainsi d'office quand le type commence par LC).
+   Fiches dont ot_fiches.modele = 'container' (type proposé d'office à la création quand le modèle commence par LC).
    Même stockage que la fiche module (S.ot.lignes, ot_enregistrer, mêmes documents et stock) : l'écran
    ne fait que lire et écrire des lignes par réf. — la bonne réf. suit la taille du container :
      sablage ½ : Q (10′, LC8/LC10) ou M (20′, LC15/LC20) ; complet = 2 demis
@@ -8,7 +8,7 @@
      joints / barres : LC8 ou LC10/20 ; portes neuves (les deux) = joints, barres et lock box compris
    Base L, peinture P, plaques 600 × 2 : d'office mais retirables. Le reste = « Autre travail ».
    Prix : jamais affichés aux non-administrateurs (le serveur ne les envoie d'ailleurs pas).
-   Bascule module ↔ container : otBasculerModele (action ot_modele), aussi depuis la fiche module.
+   Type choisi à la création de la fiche (recond.js, _otDemanderType) ; plus de bascule depuis le 2026-12-01.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const OT_CT_TAILLES = ['LC8', 'LC10', 'LC15', 'LC20'];
@@ -239,78 +239,13 @@ Object.assign(App, {
     this._otRendreFiche();
   },
 
-  /* ─ Bascule module ↔ container ─ */
+  /* ─ Retour à la fiche container depuis la « Vue tableau » du contrôle ─ */
+  // La bascule module ↔ container (otBasculerModele, action ot_modele) est retirée le 2026-12-01 :
+  // le type est choisi à la création de la fiche (_otDemanderType, recond.js).
 
   _otHtmlBoutonModele() {
     const f = S.ot.fiche;
-    // Contrôle d'une fiche container en « Vue tableau » : retour à la fiche container
-    const retour = f && f.modele === 'container' && S.ot.ctTableau && this._otVueControle()
+    return f && f.modele === 'container' && S.ot.ctTableau && this._otVueControle()
       ? '<button type="button" class="sx-btn sx-btn-discret" onclick="App.otCtVueTableau(false)">Fiche container</button>' : '';
-    if (!f || !this._otModifiable()) return retour;
-    const vers = f.modele === 'container' ? 'module' : 'container';
-    return retour + `<button type="button" class="sx-btn sx-btn-discret" onclick="App.otBasculerModele()">Passer en fiche ${vers}</button>`;
-  },
-
-  // Même règle que ot_fiche_modele (serveur) : aperçu de ce qui part, reste et arrive.
-  _otApercuModele(vers) {
-    const L = S.ot.lignes;
-    const office = l => l.origine === 'office' && l.mo_saisi == null;
-    const q = l => l.quantite == null ? null : Number(l.quantite);
-    const retirees = vers === 'container'
-      ? L.filter(l => (office(l) && ['E', 'SON-0074', 'SON-0072'].includes(l.ref) && [null, 0, 1].includes(q(l)))
-          || (l.bloc === 'travaux' && q(l) === null && ['SON-0101', 'SON-0102'].includes(l.ref)) || l.origine === 'modele')
-      : L.filter(l => office(l) && ((['L', 'P'].includes(l.ref) && [null, 0, 1].includes(q(l))) || (l.ref === '600' && [null, 0, 2].includes(q(l)))));
-    const gardees = L.filter(l => !retirees.includes(l) && Number(l.quantite) > 0);
-    const deja = new Set(gardees.map(l => l.ref));
-    const ajout = vers === 'container'
-      ? [['L', 'Base container'], ['P', 'Peinture container'], ['600', 'Plaques acier à souder × 2']]
-      : [['E', 'Électricité'], ['SON-0074', 'Consommables'], ['SON-0072', 'Préparation module'], ['', 'Temps passé prêts à remplir']];
-    return { retirees, gardees, ajoutees: ajout.filter(([r]) => !r || !deja.has(r)) };
-  },
-
-  async otBasculerModele() {
-    const f = S.ot.fiche;
-    if (!f) return;
-    if (!(await this._otEnregistrer())) return;
-    const vers = f.modele === 'container' ? 'module' : 'container';
-    const A = this._otApercuModele(vers);
-    const li = (ref, nom, extra = '') => `<li><span class="sx-ref">${_otEsc(ref || '')}</span> ${_otEsc(nom || '')}${extra}</li>`;
-    const ok = await new Promise(resolve => {
-      const voile = document.createElement('div');
-      voile.className = 'sx-voile';
-      voile.innerHTML = `<div class="sx-fenetre sx-ct-fen" role="dialog" aria-modal="true" aria-labelledby="ot-mod-titre">
-        <h3 id="ot-mod-titre">Passer en fiche ${vers} ?</h3>
-        <p class="sx-aide">${_otEsc([f.type_module, f.numero_module, f.code_planning].filter(Boolean).join(' · '))}</p>
-        <b class="sx-ct-t sx-ct-t-r">Retirées</b>
-        <ul class="sx-ct-ul">${A.retirees.filter(l => l.origine !== 'modele').map(l => li(l.ref, l.libelle)).join('') || '<li class="sx-aide">rien</li>'}</ul>
-        <b class="sx-ct-t sx-ct-t-g">Gardées</b>
-        <ul class="sx-ct-ul">${A.gardees.map(l => li(l.ref, l.libelle, ' × ' + _otEsc(_otQte(l.quantite)))).join('') || '<li class="sx-aide">rien</li>'}</ul>
-        ${vers === 'container' ? '<p class="sx-aide">Planches 212 converties en forfait N (même nombre) ; paire de battants convertie en portes complètes.</p>' : ''}
-        <b class="sx-ct-t sx-ct-t-a">Ajoutées d'office</b>
-        <ul class="sx-ct-ul">${A.ajoutees.map(([r, n]) => li(r, n)).join('') || '<li class="sx-aide">rien</li>'}</ul>
-        <p class="sx-aide">Le Planning n'est pas modifié : si le type du module est faux, corrigez-le aussi dans le Sheet.</p>
-        <div class="sx-fenetre-boutons">
-          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
-          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Passer en fiche ${vers}</button>
-        </div></div>`;
-      const fin = r => { voile.remove(); resolve(r); };
-      voile.addEventListener('click', e => {
-        if (e.target === voile) return fin(false);
-        const b = e.target.closest('[data-r]');
-        if (b) fin(b.dataset.r === '1');
-      });
-      document.body.appendChild(voile);
-      voile.querySelector('[data-r="1"]').focus();
-    });
-    if (!ok) return;
-    try {
-      const d = await this._otPost({ action: 'ot_modele', id: f.id, version: S.ot.fiche.version, modele: vers });
-      S.ot.ctTaille = null;
-      S.ot.listeChargee = false;
-      this._otAfficherFiche(d.fiche);
-      this.toast('✓ Fiche ' + vers);
-    } catch (e) {
-      this.toast('Changement impossible : ' + e.message, 5000);
-    }
   },
 });

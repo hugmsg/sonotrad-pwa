@@ -435,10 +435,14 @@ Object.assign(App, {
       });
       if (!ok) return;
     }
+    // Type demandé à la création, sauf si une fiche existe déjà (elle est simplement rouverte).
+    const dejaFiche = (S.ot.liste || []).some(f => f.code_planning === m.code && f.statut !== 'annulee');
+    const modele = dejaFiche ? '' : await this._otDemanderType({ code: m.code, numero_module: m.codeModule, type_module: m.module });
+    if (modele === null) return;
     this.toast('⏳ Ouverture de la fiche…');
     try {
       const d = await this._otPost({ action: 'ot_ouvrir', code: m.code, module: {
-        numero_module: m.codeModule || '', agence: m.ag || '', type_module: m.module || '', commentaire: m.description || '' } });
+        numero_module: m.codeModule || '', agence: m.ag || '', type_module: m.module || '', commentaire: m.description || '', modele } });
       if (d.existante) this.toast('Une fiche existe déjà pour ce module : elle est rouverte');
       S.ot.choix = false;
       S.ot.listeChargee = false;
@@ -447,6 +451,41 @@ Object.assign(App, {
     } catch (e) {
       this.toast('Ouverture impossible : ' + e.message, 4000);
     }
+  },
+
+  /* ─ Type de la fiche, choisi à la création (2026-12-01) ─ */
+  // Proposé d'après le modèle du Planning ; plus de bascule ensuite : une erreur se corrige en annulant la fiche
+  // puis en la recréant (une fiche annulée n'est jamais rouverte par ot_ouvrir).
+  _otTypeDuModele(type) {
+    const t = String(type || '').trim().toUpperCase();
+    return /^LC/.test(t) ? 'container' : /ETABLI/.test(t) ? 'etabli' : 'module';
+  },
+
+  _otDemanderType(m) {
+    const propose = this._otTypeDuModele(m.type_module);
+    const types = [['module', 'Module'], ['container', 'Container'], ['etabli', 'Établi']];
+    return new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre" role="dialog" aria-modal="true" aria-labelledby="ot-type-titre">
+        <h3 id="ot-type-titre">Type de fiche</h3>
+        <p class="sx-aide">${_otEsc([m.type_module, m.numero_module, m.code].filter(Boolean).join(' · '))}</p>
+        <div class="sx-ligne-champs" style="margin:12px 0;">${types.map(([v, n]) =>
+          `<button type="button" class="sx-btn ${v === propose ? 'sx-btn-principal' : 'sx-btn-discret'}" style="flex:1 1 90px;" data-t="${v}">${n}</button>`).join('')}</div>
+        <p class="sx-aide">Proposé d'après le modèle du Planning${m.type_module ? ` (${_otEsc(m.type_module)})` : ''}. Le type ne se change plus ensuite : en cas d'erreur, annuler la fiche et la recréer.</p>
+        <div class="sx-fenetre-boutons"><button type="button" class="sx-btn sx-btn-discret" data-t="">Annuler</button></div>
+      </div>`;
+      const echap = e => { if (e.key === 'Escape') fin(null); };
+      const fin = r => { voile.remove(); document.removeEventListener('keydown', echap); resolve(r); };
+      voile.addEventListener('click', e => {
+        if (e.target === voile) return fin(null);
+        const b = e.target.closest('[data-t]');
+        if (b) fin(b.dataset.t || null);
+      });
+      document.addEventListener('keydown', echap);
+      document.body.appendChild(voile);
+      voile.querySelector(`[data-t="${propose}"]`).focus();
+    });
   },
 
   /* ─ 🔧 du Stock / de LOXAM (2026-11-16) : hors essai, ouvre la fiche d'opérations du module ─ */
@@ -473,11 +512,13 @@ Object.assign(App, {
     if (so && !(await this._otConfirmer({ titre: 'Module sans OT', ok: 'Ouvrir une fiche quand même', annuler: 'Ne rien faire',
         texte: `${cle} est marqué « ${this._otTexteSansOt(so)} ». Ouvrir une fiche d'opérations crée un OT à faire pour ce module. `
           + `Si le module doit finalement avoir un OT, « Remettre à faire » dans Reconditionnement est préférable.` }))) return;
+    const modele = dejaFiche ? '' : await this._otDemanderType({ code: m.code || code, numero_module: m.codeModule || codeModule, type_module: m.module });
+    if (modele === null) return;
     this.toast('⏳ Ouverture de la fiche d\'opérations…');
     try {
       const d = await this._otPost({ action: 'ot_ouvrir', code: m.code || code, module: {
         numero_module: m.codeModule || codeModule || '', agence: m.ag || '', type_module: m.module || '',
-        commentaire: m.description || chantier || '' } });
+        commentaire: m.description || chantier || '', modele } });
       if (d.existante) this.toast('Fiche d\'opérations du module rouverte');
       S.activity = 'recond';
       S.ot.choix = false;
@@ -519,7 +560,7 @@ Object.assign(App, {
     // Sanitaire dégroupé d'office pour un module sanitaire ou une fiche qui a déjà du sanitaire, groupé sinon.
     S.ot.sanOuvert = /SANI/i.test(fiche.type_module || '') || S.ot.lignes.some(l => l.bloc === 'sanitaire');
     S.ot.ctTaille = null;
-    if (fiche.statut === 'brouillon' && fiche.modele !== 'container') {
+    if (fiche.statut === 'brouillon' && (fiche.modele || 'module') === 'module') {   // liste sanitaire : fiches module seulement
       const deja = new Set(S.ot.lignes.filter(l => l.bloc === 'sanitaire').map(l => String(l.ref || '').toUpperCase()));
       OT_SAN_MODELE.forEach(([groupe, pieces]) => pieces.forEach(([ref, nom]) => {
         if (deja.has(ref)) return;
