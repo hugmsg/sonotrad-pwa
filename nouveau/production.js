@@ -349,9 +349,9 @@ Object.assign(App, {
   _pbRendre() {
     const el = document.getElementById('prod-bureau-root');
     if (!el) return;
-    // Colonne « Travaux » (description du Planning) : affichée par défaut, choix mémorisé par appareil (2026-11-18)
+    // Colonne « Travaux » (description du Planning) : toujours affichée depuis le 2026-12-02 (avant : bouton, choix par appareil)
     S.pb.sel = S.pb.sel || new Set();
-    if (S.pb.desc === undefined) S.pb.desc = (() => { try { return localStorage.getItem('snt_pb_travaux') !== '0'; } catch (e) { return true; } })();
+    S.pb.desc = true;   // colonne « Travaux » toujours affichée (2026-12-02, bouton retiré)
     if (S.pb.vue === 'arr') return this._pbArrRendre();
     if (S.pb.vue === 'exp') return this._expRendre();
     if (S.pb.vue === 'lv') return this._lvpRendre();
@@ -393,7 +393,6 @@ Object.assign(App, {
             <button type="button" aria-pressed="true">Tableau</button>
             <button type="button" aria-pressed="false" onclick="App.prodColonnes()">Colonnes</button>
           </div>
-          <button type="button" class="pb-bouton" aria-pressed="${!!P.desc}" onclick="App.prodTravaux()" title="Afficher ou masquer la description des travaux (Planning, colonne G)">Travaux</button>
           <button type="button" class="pb-bouton" onclick="App.prodActualiser()">Actualiser</button>
           ${this._pbPeutEtape() ? '<button type="button" class="sx-btn sx-btn-principal pb-btn-ajout" onclick="App.prodFenetreAjout()">+ Ajouter<span class="pb-sans-tel"> au Planning</span></button>' : ''}
         </div>
