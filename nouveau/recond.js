@@ -557,6 +557,8 @@ Object.assign(App, {
       occasion: !!l.occasion, origine: l.origine, mo_saisi: l.mo_saisi ?? null, prix_piece_saisi: l.prix_piece_saisi ?? null,
     }));
     S.ot.calc = fiche.lignes || [];
+    S.ot.etabli = null;
+    if (fiche.modele === 'etabli' && this._otEtabliCharger) this._otEtabliCharger(fiche);   // fiche établi (etabli.js)
     // Sanitaire dégroupé d'office pour un module sanitaire ou une fiche qui a déjà du sanitaire, groupé sinon.
     S.ot.sanOuvert = /SANI/i.test(fiche.type_module || '') || S.ot.lignes.some(l => l.bloc === 'sanitaire');
     S.ot.ctTaille = null;
@@ -623,6 +625,7 @@ Object.assign(App, {
     if (!el || !f) return;
     // Fiche container (container.js) : son propre écran, sauf au contrôle de l'administrateur
     // (aussi au contrôle depuis le 2026-11-18 ; « Vue tableau » = S.ot.ctTableau)
+    if (f.modele === 'etabli' && this._otRendreEtabli) { this._otRendreEtabli(); return; }   // fiche établi (etabli.js), aussi au contrôle
     if (f.modele === 'container' && !(this._otVueControle() && S.ot.ctTableau) && this._otRendreContainer) { this._otRendreContainer(); return; }
     if (S.ot.rapide && this._otRapideDispo()) { this._otRendreRapide(); return; }
     if (this._otVueControle()) { this._otRendreControle(); return; }
@@ -744,10 +747,12 @@ Object.assign(App, {
   _otHtmlPied() {
     const f = S.ot.fiche;
     const admin = this._otAdmin();
-    const n = S.ot.lignes.filter(l => Number(l.quantite) > 0).length;
+    const etabli = f.modele === 'etabli' && S.ot.etabli && this._otEtabliLignes;
+    const n = etabli ? this._otEtabliLignes().length : S.ot.lignes.filter(l => Number(l.quantite) > 0).length;
+    const reste = etabli ? this._otEtabliReste() : 0;
     const total = f.totaux?.total ?? f.total_ht;
     const texte = `<div class="sx-pied-texte">
-      <span class="sx-pied-titre">${n} ligne${n > 1 ? 's' : ''}${admin && total !== undefined && total !== null ? ' · ' + _otEuros(total) + ' HT' : ''}</span>
+      <span class="sx-pied-titre">${n} ligne${n > 1 ? 's' : ''}${reste ? ' · ' + reste + ' à confirmer' : ''}${admin && total !== undefined && total !== null ? ' · ' + _otEuros(total) + ' HT' : ''}</span>
       <span class="sx-aide">${admin ? (S.ot.rev !== S.ot.revEnvoyee ? 'total recalculé à l\'enregistrement' : 'total calculé par le serveur') : 'sans prix'}</span>
     </div>`;
     let boutons = '';
@@ -785,7 +790,8 @@ Object.assign(App, {
     if (!this._otModifiable()) return;
     S.ot.rev++;
     if (redessiner) {
-      if (document.getElementById('ot-rg-p')) this._otRgDessiner();
+      if (S.ot.fiche && S.ot.fiche.modele === 'etabli' && this._otRendreEtabli) this._otRendreEtabli();
+      else if (document.getElementById('ot-rg-p')) this._otRgDessiner();
       else if (S.ot.fiche && S.ot.fiche.modele === 'container' && !(this._otVueControle() && S.ot.ctTableau) && this._otRendreContainer) this._otRendreContainer();
       else if (this._otVueControle()) this._otRendreTableControle();
       else this._otRafraichirBlocs();
@@ -919,7 +925,9 @@ Object.assign(App, {
     const rev = S.ot.rev;
     const f = S.ot.fiche;
     this._otAfficherEtat('Enregistrement…');
-    const envoi = this._otPost({ action: 'ot_enregistrer', id: f.id, version: f.version, notes: S.ot.notes,
+    const envoi = f.modele === 'etabli' && S.ot.etabli
+      ? this._otPost({ action: 'ot_etabli', id: f.id, version: f.version, notes: S.ot.notes, etabli: S.ot.etabli })   // etabli.js
+      : this._otPost({ action: 'ot_enregistrer', id: f.id, version: f.version, notes: S.ot.notes,
       lignes: S.ot.lignes.filter(l => !this._otPenseBete(l)).map(l => ({ bloc: l.bloc, ref: l.ref, libelle: l.libelle, quantite: l.quantite, unite: l.unite,
         occasion: l.occasion, origine: l.origine === 'modele' ? 'atelier' : l.origine, mo_saisi: l.mo_saisi, prix_piece_saisi: l.prix_piece_saisi })) });
     S.ot.enCours = envoi.then(() => {}, () => {});
@@ -998,7 +1006,9 @@ Object.assign(App, {
         ? ['Rouvrir la fiche ?', 'Elle repasse « à valider » : le numéro est gardé, les prix ne sont plus figés.', 'Rouvrir']
         : ['Envoyer à valider ?', 'La fiche passe au bureau pour contrôle. Vous ne pourrez plus la modifier, sauf en la reprenant en brouillon.', 'Envoyer'],
       brouillon: ['Reprendre en brouillon ?', 'La fiche redevient modifiable à l\'atelier.', 'Reprendre'],
-      validee:   ['Valider la fiche ?', `Total ${_otEuros(S.ot.fiche.totaux?.total)} HT. ` + (this._otEssai()
+      validee:   f.modele === 'etabli'
+        ? ['Valider la fiche ?', `Total ${_otEuros(S.ot.fiche.totaux?.total)} HT (montant chiffré). Un numéro d'OT est attribué et les documents (Excel LOXAM et PDF) sont créés. Rien n'est sorti du stock.`, 'Valider']
+        : ['Valider la fiche ?', `Total ${_otEuros(S.ot.fiche.totaux?.total)} HT. ` + (this._otEssai()
                     ? 'Un numéro ESSAI-… est attribué, les prix sont figés et les documents (Excel LOXAM et PDF) sont créés.'
                     : 'Un numéro d\'OT est attribué, les prix sont figés, les pièces sont sorties du stock (ce que la 🔧 n\'a pas déjà sorti) et les documents (Excel LOXAM et PDF) sont créés.'), 'Valider'],
     };

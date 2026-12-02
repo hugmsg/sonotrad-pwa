@@ -204,6 +204,7 @@ Object.assign(App, {
     const b = [];
     if (d.pdf && d.pdf.url) b.push(`<a class="pb-doc" href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener" title="${_otEsc(d.pdf.nom || 'PDF du devis')}">PDF</a>`);
     b.push(`<button type="button" class="ch-act" onclick="App.chfDossier('${_otEsc(d.code_planning)}')" title="Dossier de réception (photos)">Dossier</button>`);
+    if (d.statut === 'commande' && d.modele === 'etabli') b.push(`<button type="button" class="ch-act ch-act-bleu" onclick="App.chfFicheOt(${id})" title="Fiche d’opérations de l’établi (lignes du devis à confirmer)">Fiche OT</button>`);
     if (admin) {
       if (d.statut === 'brouillon' && d.pdf) b.push(`<button type="button" class="ch-act ch-act-bleu" onclick="App.chfEnvoyer([${id}])">Envoyer…</button>`);
       if (d.statut === 'brouillon' && !d.pdf) b.push(`<button type="button" class="ch-act" onclick="App.chfOuvrirDevis(${id})" title="Ouvrir puis Enregistrer pour faire le PDF">Faire le PDF</button>`);
@@ -409,6 +410,7 @@ Object.assign(App, {
       d.envoye_le ? 'envoyé le ' + _chfDateCourte(d.envoye_le) + (d.envoye_par ? ' par ' + d.envoye_par : '') : '',
       d.pdf && d.pdf.url ? '' : 'pas encore de PDF',
     ].filter(Boolean).join(' · ');
+    if (d.statut === 'commande' && d.modele === 'etabli') b.unshift(`<button type="button" class="sx-btn sx-btn-principal" onclick="App.chfFicheOt(${Number(d.id)})">Fiche OT</button>`);
     return `<section class="ch-suivi">
       <span class="ch-lbl">Suivi</span>
       <p class="sx-aide">${_otEsc(hist)}${d.pdf && d.pdf.url ? ` · <a href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener">${_otEsc(d.pdf.nom || 'PDF')}</a>` : ''}</p>

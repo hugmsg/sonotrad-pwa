@@ -762,7 +762,11 @@ Object.assign(App, {
         else if (p.startsWith('erreur:')) notes.push(d.numero + ' : Planning non mis à jour (' + p.slice(7) + ')');
         else if (p === 'absent') notes.push(d.numero + ' : module absent du Planning (commande enregistrée)');
         if (r.devis && r.devis.erreur) notes.push(d.numero + ' : devis non passé « commandé » (' + r.devis.erreur + ')');
-        else if (r.devis && r.devis.numero) { notes.push('devis ' + r.devis.numero + ' commandé'); if (S.chf) S.chf.devis = null; }
+        else if (r.devis && r.devis.numero) {
+          notes.push('devis ' + r.devis.numero + ' commandé' + (r.devis.fiche ? (r.devis.fiche.existante ? ' (fiche OT déjà ouverte)' : ', fiche OT établi ouverte') : ''));
+          if (S.chf) S.chf.devis = null;
+          if (S.pb) S.pb.fiches = null;
+        }
       } catch (e) { it.erreurEnr = e.message; }
     }
     if (imp.dejaEbp && nouveaux.length) {
