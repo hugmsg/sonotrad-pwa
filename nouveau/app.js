@@ -1196,3 +1196,45 @@ document.addEventListener('DOMContentLoaded', () => {
     dernier = { racine: g.id || g.closest('[id]')?.id || '', cle: cle(cb) };
   }, true);
 })();
+
+// Boutons bloqués pendant leur action (2026-12-02, demande de Hugo : « je valide une OT, l'enregistrement est long et
+// je ne vois pas si j'ai cliqué → risque de cliquer deux fois »). Toutes les méthodes ASYNCHRONES d'App sont enveloppées
+// au chargement : appelées par un clic, elles
+//   - grisent le bouton cliqué (classe « occupe », indicateur qui tourne, aria-busy) jusqu'à la fin de l'action ;
+//   - ignorent un 2e clic sur la même action (même méthode, mêmes arguments) tant que la 1re n'est pas finie, même si
+//     l'écran a été redessiné entre-temps (message « déjà en cours »).
+// Les appels internes (sans clic) passent sans changement.
+(function () {
+  const enCours = new Set();
+  const boutonDu = ev => {
+    const t = ev && ev.target instanceof Element ? ev.target : null;
+    return t ? t.closest('button, a.sx-btn, label.sx-btn, [role="button"]') : null;
+  };
+  const envelopper = (nom, fn) => async function (...args) {
+    const ev = window.event;
+    if (!ev || ev.type !== 'click') return fn.apply(this, args);
+    const b = boutonDu(ev);
+    if (!b || (b._sxOccupe && b._sxOccupe === ev)) return fn.apply(this, args);   // appel interne au même clic
+    let cle;
+    try { cle = nom + '|' + JSON.stringify(args); } catch (e) { cle = nom; }
+    if (enCours.has(cle)) { if (App.toast) App.toast('⏳ Déjà en cours, patientez…', 2500); return; }
+    enCours.add(cle);
+    b._sxOccupe = ev;
+    const avant = b.disabled;
+    b.classList.add('occupe'); b.setAttribute('aria-busy', 'true');
+    if ('disabled' in b && b.tagName === 'BUTTON') b.disabled = true;
+    try { return await fn.apply(this, args); }
+    finally {
+      enCours.delete(cle);
+      b._sxOccupe = null;
+      b.classList.remove('occupe'); b.removeAttribute('aria-busy');
+      if (b.tagName === 'BUTTON') b.disabled = avant;
+    }
+  };
+  window.addEventListener('DOMContentLoaded', () => {
+    Object.keys(App).forEach(nom => {
+      const fn = App[nom];
+      if (typeof fn === 'function' && fn.constructor && fn.constructor.name === 'AsyncFunction') App[nom] = envelopper(nom, fn);
+    });
+  });
+})();

@@ -819,3 +819,9 @@
     .lvu-hist-table .lvu-hist-action.pdf     { background: #EFF6FF; color: #1D4ED8; border: 1.5px solid #BFDBFE; }
     .lvu-hist-table .lvu-hist-action.delete  { background: #FEE2E2; color: #B91C1C; }
     .lvu-hist-table .lvu-hist-action.delete:hover { background: #FECACA; }
+
+/* Bouton dont l'action est en cours (app.js, 2026-12-02) : grisé, curseur d'attente, petit indicateur qui tourne */
+.occupe { cursor: progress !important; opacity: .65; position: relative; pointer-events: none; }
+.occupe::after { content: ''; display: inline-block; width: 12px; height: 12px; margin-left: 8px; vertical-align: -2px;
+  border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: sx-tourne .7s linear infinite; }
+@keyframes sx-tourne { to { transform: rotate(360deg); } }
