@@ -307,6 +307,9 @@
     <div class="view" id="view-ot-tarifs"><div id="ot-tarifs-root"></div></div>
     <div class="view" id="view-ot-bord"><div id="ot-bord-root"></div></div>
     <div class="view" id="view-ot-commandes"><div id="ot-commandes-root"></div></div>
+    <!-- VIEWS : CHIFFRAGE, devis avant travaux (voir chiffrage.js) -->
+    <div class="view" id="view-chf-liste"><div id="chf-liste-root"></div></div>
+    <div class="view" id="view-chf-devis"><div id="chf-devis-root"></div></div>
     <!-- VIEW : PRODUCTION, tableau bureau (voir production.js) -->
     <div class="view" id="view-prod-bureau"><div id="prod-bureau-root"></div></div>
     <!-- VIEWS : STOCK, refonte sur le socle (voir stock_socle.js) -->
@@ -510,10 +513,16 @@
             <span id="lxmenu-badge-stock" class="activity-badge badge-active">● Actif</span>
           </div>
           <!-- Reconditionnement (fiches d'opérations) : admins + activité « recond » -->
-          <div class="activity-card" id="lxmenu-recond-card" data-ready="true" onclick="App.otOuvrirActivite('loxam')" style="display:none;grid-column:1/-1;">
+          <div class="activity-card" id="lxmenu-recond-card" data-ready="true" onclick="App.otOuvrirActivite('loxam')" style="display:none;">
             <div class="activity-icon">🔧</div>
             <div class="activity-name">Reconditionnement</div>
             <div class="activity-desc">Fiches d'opérations · Tableau de bord</div>
+          </div>
+          <!-- Chiffrage (devis avant travaux, établis surtout) : admins + activité « recond » -->
+          <div class="activity-card" id="lxmenu-chf-card" data-ready="true" onclick="App.chfOuvrir()" style="display:none;">
+            <div class="activity-icon">🧾</div>
+            <div class="activity-name">Chiffrage</div>
+            <div class="activity-desc">Devis établis · À chiffrer</div>
           </div>
         </div>
       </div>
@@ -1829,6 +1838,7 @@
 <script src="apercu.js"></script>
 <script src="lv_prod.js"></script>
 <script src="stock_socle.js"></script>
+<script src="chiffrage.js"></script>
 
 <!-- ── MODAL : SAISIE RAPIDE ──────────────────────────────────────────── -->
 <div id="saisie-modal" class="pose-overlay" style="display:none;" onclick="if(event.target===this)App.closeSaisieModal()">

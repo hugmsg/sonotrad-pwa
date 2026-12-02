@@ -1065,3 +1065,52 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 .lvu-resultat-titre { font-size: 15px; font-weight: 800; color: var(--sx-vert); }
 .lvu-statut { font-size: 13px; color: #3D4B5C; }
 @media (max-width: 899px) { .lvu-cote { position: static; } }
+
+/* ── Chiffrage — devis avant travaux (chiffrage.js, 2026-12-02) ─────────── */
+.ch-barre { display: flex; gap: 8px; align-items: center; }
+.ch-recherche { flex: 1; min-width: 0; }
+.ch-actualiser { height: 46px; flex-shrink: 0; }
+.ch-onglets { display: flex; gap: 6px; flex-wrap: wrap; }
+.ch-h2 { margin-top: 8px; }
+.ch-ligne { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--sx-separateur); }
+.ch-ligne:last-child { border-bottom: 0; }
+.ch-ligne-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 15px; }
+.ch-code { font-size: 12px; font-weight: 700; color: var(--sx-bleu); background: var(--sx-bleu-clair); border-radius: 5px; padding: 1px 6px; margin-left: 4px; }
+.ch-btn { height: 40px; font-size: 14px; flex-shrink: 0; }
+.ch-num { font-weight: 700; color: var(--sx-bleu); text-decoration: none; white-space: nowrap; }
+.ch-num:hover { text-decoration: underline; }
+.ch-statut { font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.ch-statut-brouillon { background: #EEF2F5; color: var(--sx-gris); }
+.ch-statut-envoye    { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
+.ch-statut-commande  { background: var(--sx-vert-fond); color: var(--sx-vert); }
+.ch-statut-refuse    { background: var(--sx-rouge-fond); color: var(--sx-rouge); }
+.ch-statut-annule    { background: #EEF2F5; color: var(--sx-gris); text-decoration: line-through; }
+.ch-pied[hidden] { display: none; }
+.ch-raccourcis { display: flex; gap: 12px; flex-wrap: wrap; }
+.ch-lien { background: none; border: 0; padding: 4px 0; color: var(--sx-bleu); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ch-op { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--sx-separateur); }
+.ch-op:last-child { border-bottom: 0; }
+.ch-op-on { background: #F7FAFE; }
+.ch-op-nom { flex: 1; min-width: 0; text-align: left; background: none; border: 0; padding: 6px 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--sx-texte); cursor: pointer; }
+.ch-op-nom:disabled { cursor: default; }
+.ch-op-cases { display: flex; gap: 6px; flex-shrink: 0; }
+.ch-case, .ch-case-vide { width: 112px; min-height: 44px; box-sizing: border-box; }
+.ch-case { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 1px solid var(--sx-bord-champ); border-radius: 10px; background: #FFFFFF; color: var(--sx-gris); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; padding: 4px 6px; }
+.ch-case span { font-size: 13px; color: var(--sx-texte); font-variant-numeric: tabular-nums; }
+.ch-case[aria-pressed="true"] { background: var(--sx-bleu); border-color: var(--sx-bleu); color: var(--sx-bleu-texte); }
+.ch-case[aria-pressed="true"] span { color: #FFFFFF; }
+.ch-case:disabled { cursor: default; opacity: .8; }
+.ch-op-montant { width: 84px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.ch-rem { min-height: 64px; }
+.ch-totaux { display: flex; flex-direction: column; gap: 6px; }
+.ch-tot-ht { display: flex; justify-content: space-between; align-items: baseline; background: var(--sx-bleu-fonce); color: #FFFFFF; border-radius: 10px; padding: 10px 14px; border-bottom: 3px solid var(--sx-jaune); }
+.ch-tot-ht b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.ch-tot-l { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--sx-gris); padding: 0 4px; font-variant-numeric: tabular-nums; }
+.ch-etats { display: flex; gap: 8px; flex-wrap: wrap; }
+.ch-pied-boutons { flex-wrap: wrap; }
+@media (max-width: 560px) {
+  .ch-op { flex-wrap: wrap; }
+  .ch-op-nom { flex-basis: 100%; }
+  .ch-case, .ch-case-vide { width: 104px; }
+  .ch-op-montant { flex: 1; }
+}
