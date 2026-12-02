@@ -1182,3 +1182,8 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 /* Module parti sans mail de dispo : enveloppe pâle barrée (production.js, 2026-12-02) */
 .pb-annonce-non { opacity: .35; position: relative; }
 .pb-annonce-non::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: 2px; background: currentColor; transform: rotate(-35deg); }
+
+/* Bloc Documents d'une fiche validée (2026-12-02) : boutons plus petits, téléchargement en simple lien */
+.ot-doc-petit { height: 36px; padding: 0 12px; font-size: 13px; gap: 5px; }
+.ot-doc-lien { font-size: 12px; color: var(--sx-gris); text-decoration: underline; align-self: flex-start; }
+.ot-doc-lien:hover { color: var(--sx-bleu); }

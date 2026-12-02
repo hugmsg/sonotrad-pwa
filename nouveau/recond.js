@@ -619,7 +619,7 @@ Object.assign(App, {
       ${f.numero_ot ? `<span class="sx-statut-num">${_otEsc(f.numero_ot)}</span>` : ''}
       <span class="sx-statut-texte">${_otEsc(t[1])}</span>
       <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">${this._otHtmlBoutonModele ? this._otHtmlBoutonModele() : ''}${droite}
-        <button type="button" class="sx-btn sx-btn-discret sx-statut-dossier" onclick="App.otDossier('${_otEsc(f.code_planning)}')" title="Dossier Drive du module (photos, documents)">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button></span>
+        ${admin && ['validee', 'envoyee'].includes(f.statut) ? '' : `<button type="button" class="sx-btn sx-btn-discret sx-statut-dossier" onclick="App.otDossier('${_otEsc(f.code_planning)}')" title="Dossier Drive du module (photos, documents)">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button>`}</span>
     </div>`;
   },
 
@@ -780,7 +780,7 @@ Object.assign(App, {
     if (f.statut === 'brouillon') boutons = `<button type="button" class="sx-btn sx-btn-principal" onclick="App.otChangerStatut('a_valider')">Envoyer à valider</button>`;
     else if (f.statut === 'a_valider') boutons = `<button type="button" class="sx-btn sx-btn-discret" onclick="App.otChangerStatut('brouillon')">Reprendre en brouillon</button>`
       + (admin ? `<button type="button" class="sx-btn sx-btn-principal" onclick="App.otChangerStatut('validee')">Valider</button>` : '');
-    else if (f.statut === 'validee' && admin) boutons = `<button type="button" class="sx-btn sx-btn-discret" onclick="App.otChangerStatut('a_valider')">Rouvrir</button>`;
+    else if (f.statut === 'validee' && admin) boutons = `<button type="button" class="sx-btn sx-btn-discret" onclick="App.otChangerStatut('a_valider')" title="Pour corriger la fiche avant l’envoi à LOXAM : le n° d’OT est gardé">Repasser à valider</button>`;
     // Annuler une fiche (admins, 2026-11-24) : fiche ouverte par erreur, module finalement sans OT…
     if (admin && ['brouillon', 'a_valider', 'validee'].includes(f.statut))
       boutons = `<button type="button" class="sx-btn sx-btn-discret" onclick="App.otAnnulerFiche()" title="Fiche ouverte par erreur, module sans OT…">Annuler la fiche</button>` + boutons;
@@ -1024,7 +1024,7 @@ Object.assign(App, {
     if (!(await this._otEnregistrer())) return;
     const textes = {
       a_valider: f.statut === 'validee'
-        ? ['Rouvrir la fiche ?', 'Elle repasse « à valider » : le numéro est gardé, les prix ne sont plus figés.', 'Rouvrir']
+        ? ['Repasser la fiche à valider ?', 'Elle redevient modifiable par le bureau : le n° d’OT est gardé, les prix ne sont plus figés. À la nouvelle validation, l’Excel LOXAM et le PDF sont refaits (les anciens remplacés).', 'Repasser à valider']
         : ['Envoyer à valider ?', 'La fiche passe au bureau pour contrôle. Vous ne pourrez plus la modifier, sauf en la reprenant en brouillon.', 'Envoyer'],
       brouillon: ['Reprendre en brouillon ?', 'La fiche redevient modifiable à l\'atelier.', 'Reprendre'],
       validee:   f.modele === 'etabli'
@@ -1704,15 +1704,16 @@ Object.assign(App, {
       <span class="sx-h2" style="font-size:16px;">Documents</span>
       ${d ? `<span class="sx-aide">Créés le ${_otEsc(new Date(d.genere_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}
           · date de fin ${_otEsc(d.date_fin ? d.date_fin.split('-').reverse().join('/') : '—')}</span>
-        <button type="button" class="sx-btn sx-btn-principal" id="ot-doc-telecharger" style="align-self:flex-start;"
-          onclick="App.otTelechargerDocuments()">Télécharger les ${nb} fichiers</button>
-        <span class="sx-aide">Inutile de les télécharger pour la matrice : son bouton « Reporter les OT PWA » les enregistre dans le dossier du module. Une copie reste aussi sur le Drive :</span>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">${liens}
-          <a class="sx-btn sx-btn-discret" href="${_otEsc(d.dossier)}" target="_blank" rel="noopener">Dossier</a></div>
-        <button type="button" class="sx-btn sx-btn-second" id="ot-doc-sono" style="align-self:flex-start;" onclick="App.otCreerExcelSonotrad()"
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">${liens}</div>
+        <button type="button" class="sx-btn sx-btn-discret ot-doc-petit" id="ot-doc-sono" style="align-self:flex-start;" onclick="App.otCreerExcelSonotrad()"
           title="Version interne complète : toutes les lignes, occasion, prix pièce, code OP, fournitures SON">${aSono ? 'Refaire l’Excel SONOTRAD' : 'Créer l’Excel SONOTRAD (interne)'}</button>`
         : '<div class="sx-bandeau sx-bandeau-info">Pas encore de documents pour cette fiche.</div>'}
-      <button type="button" class="sx-btn sx-btn-discret" id="ot-doc-refaire" onclick="App.otRefaireDocuments()">${d ? 'Refaire les documents' : 'Créer les documents'}</button>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="sx-btn sx-btn-discret ot-doc-petit" onclick="App.otDossier('${_otEsc(f.code_planning)}')" title="Dossier Drive du module (photos, documents)">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button>
+        <button type="button" class="sx-btn sx-btn-discret ot-doc-petit" id="ot-doc-refaire" onclick="App.otRefaireDocuments()">${d ? 'Refaire les documents' : 'Créer les documents'}</button>
+      </div>
+      ${d ? `<a href="#" class="ot-doc-lien" id="ot-doc-telecharger" onclick="App.otTelechargerDocuments();return false;"
+          title="Inutile pour la matrice : son bouton « Reporter les OT PWA » les enregistre dans le dossier du module">Télécharger les ${nb} fichiers</a>` : ''}
     </section>`;
   },
 
