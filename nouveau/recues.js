@@ -28,13 +28,27 @@ Object.assign(App, {
   },
 
   // PDF d'un fichier reçu (base64), gardé en mémoire : « Voir » et « Importer » ne le téléchargent qu'une fois.
+  // Contenu vérifié (2026-12-02 : un PDF mal reçu restait en mémoire → « atob … not correctly encoded » à chaque essai) :
+  // une réponse vide ou qui n'est pas du base64 est rejetée et oubliée, le prochain appel retélécharge.
   _recPdfB64(id) {
     const P = this._recEtat().pdfs;
     if (!P[id]) {
-      P[id] = this._otPost({ action: 'rec_pdf', id }, 90000).then(r => r.pdf);
+      P[id] = this._otPost({ action: 'rec_pdf', id }, 90000).then(r => {
+        const b64 = String(r.pdf || '').replace(/\s+/g, '');
+        if (!b64 || b64.length % 4 || !/^[A-Za-z0-9+/]+={0,2}$/.test(b64)) throw new Error('PDF mal reçu (' + b64.length + ' caractères)');
+        return b64;
+      });
       P[id].catch(() => { delete P[id]; });
     }
     return P[id];
+  },
+  // PDF reçu en octets : un essai de plus si le premier téléchargement est abîmé
+  async _recPdfOctets(id) {
+    try { return _cdeOctets(await this._recPdfB64(id)); }
+    catch (e) {
+      delete this._recEtat().pdfs[id];
+      return _cdeOctets(await this._recPdfB64(id));
+    }
   },
 
   // Téléchargement en arrière-plan, deux à la fois, dès que la liste s'ouvre.
@@ -159,7 +173,7 @@ Object.assign(App, {
     for (let i = 0; i < sel.length; i++) {
       this.toast('⏳ Téléchargement ' + (i + 1) + ' / ' + sel.length + '…', 60000);
       try {
-        fichiers.push(new File([_cdeOctets(await this._recPdfB64(sel[i].id))], sel[i].nom, { type: 'application/pdf' }));
+        fichiers.push(new File([await this._recPdfOctets(sel[i].id)], sel[i].nom, { type: 'application/pdf' }));
       } catch (e) { this.toast(sel[i].objet + ' : ' + e.message, 6000); }
     }
     if (!fichiers.length) return;
