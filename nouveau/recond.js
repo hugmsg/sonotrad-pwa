@@ -989,12 +989,44 @@ Object.assign(App, {
     const sansOt = this._otSansOtDe(f.code_planning, {});
     const texte = 'La fiche passe « Annulée » : elle sort des listes et le module redevient sans fiche'
       + (sansOt ? ' (il reste « ' + this._otTexteSansOt(sansOt) + ' »)' : ' (il réapparaîtra dans « OT à faire » s’il est terminé)') + '.'
-      + (f.numero_ot ? ' Le numéro ' + f.numero_ot + ' ne sera pas réutilisé.' : '')
-      + (f.stock_le ? ' Attention : les pièces déjà sorties du stock n’y sont PAS remises (à corriger dans le Stock si besoin).' : '');
-    if (!(await this._otConfirmer({ titre: 'Annuler la fiche ?', texte, ok: 'Annuler la fiche', annuler: 'Garder la fiche' }))) return;
+      + (f.numero_ot ? ' Le numéro ' + f.numero_ot + ' ne sera pas réutilisé.' : '');
+    // Pièces sorties du stock pour ce module (poses 🔧 + sortie de la fiche) : remise en stock au choix (2026-12-02)
+    let pieces = [];
+    try { pieces = (await this._otPost({ action: 'ot_stock_net', id: f.id }, 30000)).pieces || []; }
+    catch (e) { this.toast('Pièces sorties illisibles : ' + e.message, 4000); }
+    const choix = await new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre pb-fenetre" role="dialog" aria-modal="true" aria-labelledby="ot-an-titre">
+        <h3 id="ot-an-titre">Annuler la fiche ?</h3>
+        <p>${_otEsc(texte)}</p>
+        ${pieces.length ? `<div class="ot-an-stock">
+          <b>${pieces.length} réf. sortie${pieces.length > 1 ? 's' : ''} du stock pour ce module</b> <span class="sx-aide">(poses 🔧 et sortie de la fiche)</span>
+          <ul>${pieces.map(p => `<li><span class="sx-ref">${_otEsc(p.ref)}</span> ${_otEsc(p.description || '')} — <b>${_otEsc(_otQte(p.qty))}</b></li>`).join('')}</ul>
+          <label class="sx-case-a-cocher"><input type="checkbox" id="ot-an-rendre"> Remettre ces pièces en stock (elles sont de retour sur l’étagère)</label>
+          <span class="sx-aide">À laisser décoché si elles restent montées : fiche recréée avec un autre type, module vendu…</span>
+        </div>` : '<p class="sx-aide">Aucune pièce sortie du stock pour ce module.</p>'}
+        <div class="sx-fenetre-boutons">
+          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Garder la fiche</button>
+          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Annuler la fiche</button>
+        </div></div>`;
+      const fin = v => { voile.remove(); resolve(v); };
+      voile.addEventListener('click', e => {
+        if (e.target === voile) return fin(null);
+        const b = e.target.closest('[data-r]');
+        if (!b) return;
+        if (b.dataset.r !== '1') return fin(null);
+        const c = voile.querySelector('#ot-an-rendre');
+        fin({ rendre: !!(c && c.checked) });
+      });
+      document.body.appendChild(voile);
+    });
+    if (!choix) return;
     try {
-      await this._otPost({ action: 'ot_statut', id: f.id, statut: 'annulee' });
-      this.toast('✓ Fiche annulée');
+      const d = await this._otPost({ action: 'ot_statut', id: f.id, statut: 'annulee', rendre_stock: choix.rendre });
+      const sr = d.fiche && d.fiche.stock_rendu;
+      if (sr && sr.erreur) this.toast('Fiche annulée, mais remise en stock impossible : ' + sr.erreur + ' — à faire dans le Stock', 8000);
+      else this.toast('✓ Fiche annulée' + (sr && sr.rendu ? ' · ' + sr.pieces.length + ' réf. remise' + (sr.pieces.length > 1 ? 's' : '') + ' en stock' : ''), 4000);
       S.ot.rev = S.ot.revEnvoyee;                 // rien à enregistrer en quittant
       if (S.pb) S.pb.fiches = null;
       this.otQuitterFiche();
