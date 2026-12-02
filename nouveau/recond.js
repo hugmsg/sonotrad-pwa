@@ -22,7 +22,7 @@ S.ot = {
   // Saisie rapide au clavier (PC) : choix mémorisé par appareil ; rgIdx = lignes affichées par tableau
   rapide: (() => { try { return localStorage.getItem('snt_ot_rapide') !== '0'; } catch { return true; } })(),
   rgIdx: { p: [], s: [], t: [] }, rgSugg: [], rgSel: -1,
-  essai: null,      // mode donné par le serveur (ot_liste) : true / false ; null = pas encore connu (traité comme essai)
+  essai: null,      // mode donné par le serveur (ot_liste) : true / false ; null = pas encore connu (traité comme hors essai depuis le 02/12)
 };
 
 // Saisie rapide : tableaux (p = pièces et forfaits, s = sanitaire, t = temps passé) → blocs des lignes
@@ -1672,7 +1672,9 @@ Object.assign(App, {
 
   /* ─ Mode essai / sortie de stock (2026-11-16) ─ */
 
-  _otEssai() { return S.ot.essai !== false; },
+  // Essai terminé depuis le 16/11 (ot_parametres.essai = 0) : mode inconnu (fiche ouverte depuis Production ou le Chiffrage, liste
+  // pas chargée) = hors essai (2026-12-02 : la fenêtre de validation annonçait à tort un n° ESSAI-…). Le serveur décide du numéro.
+  _otEssai() { return S.ot.essai === true; },
 
   _otHtmlEnValidant(complet) {
     const essai = this._otEssai();
