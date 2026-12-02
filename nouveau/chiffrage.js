@@ -94,8 +94,8 @@ Object.assign(App, {
     _sxGarderDefilement(el);
     el.innerHTML = `<div class="sx-ecran">
       ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Chiffrage',
-        sousTitre: 'Devis avant travaux · ' + (pret ? aChiffrer.length + ' établi' + (aChiffrer.length > 1 ? 's' : '') + ' à chiffrer' : 'chargement…') })}
-      <main class="sx-contenu">
+        sousTitre: 'Devis avant travaux · ' + (pret ? aChiffrer.length + ' établi' + (aChiffrer.length > 1 ? 's' : '') + ' à chiffrer' : 'chargement…'), large: true })}
+      <main class="sx-contenu ch-liste">
         <div class="ch-barre">
           <div class="sx-recherche ch-recherche">${_OT_SVG_LOUPE}
             <label for="ch-q" class="sx-sr">Rechercher</label>
@@ -152,10 +152,15 @@ Object.assign(App, {
       : `<button type="button" class="sx-btn ${indicatif ? 'sx-btn-discret' : 'sx-btn-principal'} ch-btn" onclick="App.chfChiffrer('${_otEsc(m.code)}')">Chiffrer${indicatif && quoi !== 'Établi' ? ' (indicatif)' : ''}</button>`;
     return `<div class="ch-ligne">
       <div class="ch-ligne-txt">
-        <b>${_otEsc(quoi)} ${_otEsc(m.numModule || '—')}</b> <span class="ch-code">${_otEsc(m.code)}</span>
+        <div class="ch-ligne-titre"><b>${_otEsc(quoi)} ${_otEsc(m.numModule || '—')}</b><span class="ch-code">${_otEsc(m.code)}</span></div>
         <span class="sx-aide">${_otEsc([m.type, m.agence, m.dateArrivee ? 'reçu le ' + _chfDateCourte(m.dateArrivee) : '', m.isParti ? 'parti' : ''].filter(Boolean).join(' · '))}</span>
-      </div>${action}</div>`;
+      </div>
+      <button type="button" class="sx-btn sx-btn-discret ch-btn ch-btn-dossier" onclick="App.chfDossier('${_otEsc(m.code)}')" title="Dossier de réception : photos, papiers d'arrivée">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button>
+      ${action}</div>`;
   },
+
+  // Dossier Drive du matériel (Réception : photos d'arrivée), lien porté par le code de l'onglet Arrivées
+  chfDossier(code) { this.prodDossierArrivee(code); },
 
   // Recherche : autres matériels reçus (tous types, partis compris), pour un chiffrage exceptionnel
   _chfHtmlAutres() {
@@ -173,25 +178,40 @@ Object.assign(App, {
     const admin = this._otAdmin();
     const envoyables = l.filter(d => d.statut === 'brouillon' && d.pdf);
     const tout = admin && envoyables.length && envoyables.every(d => C.sel.has(d.id));
-    return `<div class="sx-carte cd-tableau-cadre"><table class="cd-tableau">
+    return `<div class="sx-carte cd-tableau-cadre"><table class="cd-tableau ch-tableau">
       <thead><tr>
         <th class="cd-case">${admin && envoyables.length ? `<input type="checkbox" aria-label="Tout sélectionner" ${tout ? 'checked' : ''} onclick="App.chfSelTout(this.checked)">` : ''}</th>
-        <th>Devis</th><th>Matériel</th><th>Agence</th><th>État</th>${admin ? '<th class="cd-num">Total HT</th>' : ''}<th>Modifié</th><th></th>
+        <th>Devis</th><th>Matériel</th><th>Agence</th><th>État</th>${admin ? '<th class="cd-num">Total HT</th>' : ''}<th>Modifié</th><th class="cd-fin">${admin ? 'Actions' : ''}</th>
       </tr></thead><tbody>
       ${l.map(d => {
-        const pdf = d.pdf && d.pdf.url ? `<a class="pb-doc" href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener">PDF</a>` : '';
         const coche = admin && d.statut === 'brouillon' && d.pdf;
         return `<tr class="${d.statut === 'annule' ? 'cd-annulee' : ''}">
           <td class="cd-case">${coche ? `<input type="checkbox" ${C.sel.has(d.id) ? 'checked' : ''} aria-label="Sélectionner ${_otEsc(_chfNumero(d))}" onclick="App.chfSel(${Number(d.id)}, this.checked)">` : ''}</td>
           <td><a href="#" class="ch-num" onclick="App.chfOuvrirDevis(${Number(d.id)});return false;">${_otEsc(_chfNumero(d))}</a></td>
-          <td><b>${_otEsc(CHF_QUOI[d.modele] || '')} ${_otEsc(d.numero_parc || '')}</b> <span class="sx-aide">${_otEsc(d.code_planning)}${d.modele !== 'etabli' ? ' · indicatif' : ''}</span></td>
+          <td><b>${_otEsc(CHF_QUOI[d.modele] || '')} ${_otEsc(d.numero_parc || '')}</b> <span class="ch-code">${_otEsc(d.code_planning)}</span>${d.modele !== 'etabli' ? ' <span class="sx-aide">indicatif</span>' : ''}</td>
           <td>${_otEsc(d.agence || '')}</td>
           <td><span class="ch-statut ch-statut-${_otEsc(d.statut)}">${_otEsc(CHF_STATUTS[d.statut] || d.statut)}</span>${d.statut === 'brouillon' && !d.pdf && admin ? ' <span class="sx-aide">sans PDF</span>' : ''}</td>
           ${admin ? `<td class="cd-num">${_chfEuros(d.total_ht)}</td>` : ''}
           <td><span class="sx-aide">${_otEsc(_chfDateCourte(d.modifie_le))}${d.modifie_par ? ' · ' + _otEsc(d.modifie_par) : ''}</span></td>
-          <td class="cd-fin">${pdf}</td>
+          <td class="cd-fin">${this._chfHtmlActionsLigne(d, admin)}</td>
         </tr>`;
       }).join('')}</tbody></table></div>`;
+  },
+
+  // Boutons d'une ligne de devis (sans ouvrir le devis) : PDF, dossier, envoyer, commandé, refusé, annuler
+  _chfHtmlActionsLigne(d, admin) {
+    const id = Number(d.id);
+    const b = [];
+    if (d.pdf && d.pdf.url) b.push(`<a class="pb-doc" href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener" title="${_otEsc(d.pdf.nom || 'PDF du devis')}">PDF</a>`);
+    b.push(`<button type="button" class="ch-act" onclick="App.chfDossier('${_otEsc(d.code_planning)}')" title="Dossier de réception (photos)">Dossier</button>`);
+    if (admin) {
+      if (d.statut === 'brouillon' && d.pdf) b.push(`<button type="button" class="ch-act ch-act-bleu" onclick="App.chfEnvoyer([${id}])">Envoyer…</button>`);
+      if (d.statut === 'brouillon' && !d.pdf) b.push(`<button type="button" class="ch-act" onclick="App.chfOuvrirDevis(${id})" title="Ouvrir puis Enregistrer pour faire le PDF">Faire le PDF</button>`);
+      if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="ch-act ch-act-vert" onclick="App.chfStatut(${id},'commande')">Commandé</button>`);
+      if (d.statut === 'envoye') b.push(`<button type="button" class="ch-act" onclick="App.chfStatut(${id},'refuse')">Refusé</button>`);
+      if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="ch-act ch-act-discret" onclick="App.chfStatut(${id},'annule')" title="Annuler le devis">Annuler…</button>`);
+    }
+    return `<div class="ch-acts">${b.join('')}</div>`;
   },
 
   chfSel(id, on) {
@@ -297,62 +317,86 @@ Object.assign(App, {
     const btn = (f, k, prix) => {
       const on = !!(e.sel[f.lettre] || {})[k];
       if (admin && !(Number(prix) > 0)) return '<span class="ch-case-vide"></span>';
-      return `<button type="button" class="ch-case" aria-pressed="${on}" ${modif ? '' : 'disabled'}
-        onclick="App.chfCoche('${_otEsc(f.lettre)}','${k}')">${k === 'mo' ? 'Main d’œuvre' : 'Pièces'}${admin ? '<span>' + _chfEuros(prix) + '</span>' : ''}</button>`;
+      return `<button type="button" class="ch-case" aria-pressed="${on}" ${modif ? '' : 'disabled'} aria-label="${k === 'mo' ? 'Main d’œuvre' : 'Pièces'} ${_otEsc(f.intitule)}"
+        onclick="App.chfCoche('${_otEsc(f.lettre)}','${k}')">${admin ? _chfEuros(prix) : (k === 'mo' ? 'MO' : 'Pièces')}</button>`;
     };
+
+    const suivant = d && !e.modifie ? this._chfSuivant() : null;
+    const bandeaux = [
+      e.modele !== 'etabli' ? `<div class="sx-bandeau sx-bandeau-attention">Chiffrage <b>à titre indicatif</b> (${_otEsc(quoi.toLowerCase())}) : l’OT de ce ${_otEsc(quoi.toLowerCase())} gardera son montant normal.</div>` : '',
+      d && d.statut === 'envoye' && modif ? '<div class="sx-bandeau sx-bandeau-info">Devis déjà envoyé : une modification le fait repartir en brouillon avec l’indice suivant (' + _otEsc(d.indice ? String.fromCharCode(d.indice.charCodeAt(0) + 1) : 'B') + ').</div>' : '',
+      d && !modif ? `<div class="sx-bandeau sx-bandeau-info">Devis ${_otEsc(CHF_STATUTS[d.statut].toLowerCase())}${d.statut_le ? ' le ' + _otEsc(_chfDateCourte(d.statut_le)) : ''}${d.statut_par ? ' par ' + _otEsc(d.statut_par) : ''}${d.motif ? ' — ' + _otEsc(d.motif) : ''} : il ne se modifie plus.</div>` : '',
+      ecart ? `<div class="sx-bandeau sx-bandeau-attention">Aux tarifs actuels, ce devis fait ${_chfEuros(calc.ht)} HT (enregistré à ${_chfEuros(d.total_ht)}). L’enregistrer applique les nouveaux tarifs.</div>` : '',
+      !forfaits.length ? `<div class="sx-bandeau sx-bandeau-attention">Aucun forfait « ${_otEsc(quoi)} » dans la grille (Reconditionnement › Tarifs).</div>` : '',
+    ].join('');
 
     _sxGarderDefilement(el);
     el.innerHTML = `<div class="sx-ecran">
-      ${this._otEntete({ retour: { texte: 'Chiffrage', action: 'App.chfRetour()' }, titre, sousTitre: sous,
+      ${this._otEntete({ retour: { texte: 'Chiffrage', action: 'App.chfRetour()' }, titre, sousTitre: sous, large: true,
         etat: d ? CHF_STATUTS[d.statut] + (e.modifie ? ' · modifié' : '') : (e.modifie ? 'non enregistré' : '') })}
-      <main class="sx-contenu">
-        ${e.modele !== 'etabli' ? `<div class="sx-bandeau sx-bandeau-attention">Chiffrage <b>à titre indicatif</b> (${_otEsc(quoi.toLowerCase())}) : l’OT de ce ${_otEsc(quoi.toLowerCase())} gardera son montant normal.</div>` : ''}
-        ${d && d.statut === 'envoye' && modif ? '<div class="sx-bandeau sx-bandeau-info">Devis déjà envoyé : une modification le fait repartir en brouillon avec l’indice suivant (' + _otEsc(d.indice ? String.fromCharCode(d.indice.charCodeAt(0) + 1) : 'B') + ').</div>' : ''}
-        ${d && !modif ? `<div class="sx-bandeau sx-bandeau-info">Devis ${_otEsc(CHF_STATUTS[d.statut].toLowerCase())}${d.statut_le ? ' le ' + _otEsc(_chfDateCourte(d.statut_le)) : ''}${d.statut_par ? ' par ' + _otEsc(d.statut_par) : ''}${d.motif ? ' — ' + _otEsc(d.motif) : ''} : il ne se modifie plus.</div>` : ''}
-        ${ecart ? `<div class="sx-bandeau sx-bandeau-attention">Aux tarifs actuels, ce devis fait ${_chfEuros(calc.ht)} HT (enregistré à ${_chfEuros(d.total_ht)}). L’enregistrer applique les nouveaux tarifs.</div>` : ''}
-        ${!forfaits.length ? `<div class="sx-bandeau sx-bandeau-attention">Aucun forfait « ${_otEsc(quoi)} » dans la grille (Reconditionnement › Tarifs).</div>` : ''}
-
-        <section class="sx-section">
-          <div class="sx-section-tete"><h2 class="sx-h2">Opérations</h2>
-            ${modif ? `<div class="ch-raccourcis">
-              <button type="button" class="ch-lien" onclick="App.chfTout('tout')">Tout cocher</button>
-              <button type="button" class="ch-lien" onclick="App.chfTout('mo')">MO seule partout</button>
-              <button type="button" class="ch-lien" onclick="App.chfTout('rien')">Tout décocher</button></div>` : ''}</div>
-          <div class="sx-carte">${forfaits.map(f => {
-            const s = e.sel[f.lettre] || {};
-            const montant = (s.mo ? Number(f.mo) || 0 : 0) + (s.pc ? Number(f.prix_piece) || 0 : 0);
-            return `<div class="ch-op${s.mo || s.pc ? ' ch-op-on' : ''}">
-              <button type="button" class="ch-op-nom" ${modif ? '' : 'disabled'} onclick="App.chfCocheNom('${_otEsc(f.lettre)}')" title="Cocher / décocher les deux">${_otEsc(f.intitule)}</button>
-              <div class="ch-op-cases">${btn(f, 'mo', f.mo)}${btn(f, 'pc', f.prix_piece)}</div>
-              ${admin ? `<span class="ch-op-montant">${montant ? _chfEuros(montant) : '—'}</span>` : ''}
-            </div>`;
-          }).join('')}</div>
+      <main class="ch-devis">
+        <section class="ch-saisie">
+          <div class="ch-tete">
+            <div class="ch-tete-code">
+              <span class="ch-lbl">${_otEsc(quoi)} n°</span>
+              <div class="ch-parc">${_otEsc(e.numero_parc || '—')}</div>
+              <div class="ch-tete-info"><span class="ch-code">${_otEsc(e.code_planning)}</span>${e.agence ? '<span class="sx-aide">' + _otEsc(e.agence) + '</span>' : ''}
+                <button type="button" class="ch-lien" onclick="App.chfDossier('${_otEsc(e.code_planning)}')">Dossier (photos)</button></div>
+            </div>
+            <div class="ch-tete-rem">
+              <label class="ch-lbl" for="ch-rem">Remarque <span class="sx-aide">(facultatif, imprimée sur le devis)</span></label>
+              <textarea id="ch-rem" class="sx-textarea ch-rem" rows="2" ${modif ? '' : 'disabled'} placeholder="ex. plan de travail fendu"
+                oninput="App.chfRemarque(this.value)">${_otEsc(e.remarque)}</textarea>
+            </div>
+          </div>
+          ${bandeaux}
+          <div class="ch-ops">
+            <div class="ch-op ch-op-hd"><span>Opération</span><span>Main d’œuvre</span><span>Pièces</span>${admin ? '<span>Ligne</span>' : ''}</div>
+            ${forfaits.map(f => {
+              const s = e.sel[f.lettre] || {};
+              const montant = (s.mo ? Number(f.mo) || 0 : 0) + (s.pc ? Number(f.prix_piece) || 0 : 0);
+              return `<div class="ch-op${s.mo || s.pc ? '' : ' ch-op-off'}">
+                <button type="button" class="ch-op-nom" ${modif ? '' : 'disabled'} onclick="App.chfCocheNom('${_otEsc(f.lettre)}')" title="Cocher / décocher MO et pièces ensemble">${_otEsc(f.intitule)}</button>
+                ${btn(f, 'mo', f.mo)}${btn(f, 'pc', f.prix_piece)}
+                ${admin ? `<span class="ch-op-montant">${montant ? _chfEuros(montant) : '—'}</span>` : ''}
+              </div>`;
+            }).join('')}
+          </div>
+          ${modif ? `<div class="ch-raccourcis">
+            <button type="button" class="ch-petit" onclick="App.chfTout('tout')">Tout cocher</button>
+            <button type="button" class="ch-petit" onclick="App.chfTout('mo')">MO seule partout</button>
+            <button type="button" class="ch-petit" onclick="App.chfTout('rien')">Tout décocher</button></div>
+            <p class="sx-aide">Cliquer sur le nom d’une opération coche ou décoche MO et pièces ensemble.</p>` : ''}
         </section>
 
-        <section class="sx-section">
-          <label class="sx-h2" for="ch-rem">Remarque <span class="sx-aide">(imprimée sur le devis)</span></label>
-          <textarea id="ch-rem" class="sx-textarea ch-rem" rows="2" ${modif ? '' : 'disabled'} placeholder="ex. plan de travail fendu, tiroir manquant…"
-            oninput="App.chfRemarque(this.value)">${_otEsc(e.remarque)}</textarea>
-        </section>
-
-        ${admin ? `<section class="sx-carte sx-carte-pad ch-totaux">
-          <div class="ch-tot-ht"><span>Total HT</span><b>${_chfEuros(calc.ht)}</b></div>
-          <div class="ch-tot-l"><span>TVA ${CHF_TVA} %</span><span>${_chfEuros(t.tva)}</span></div>
-          <div class="ch-tot-l"><span>Total TTC</span><span>${_chfEuros(t.ttc)}</span></div>
-          <div class="ch-tot-l sx-aide"><span>dont main d’œuvre ${_chfEuros(calc.mo)} · pièces ${_chfEuros(calc.pc)}</span>
-            <span>${temps ? 'temps estimé ' + Math.floor(temps / 60) + ' h ' + String(temps % 60).padStart(2, '0') : ''}</span></div>
-          ${temps ? `<span class="sx-aide">Le temps (MO ÷ ${_otEsc(taux)} €/h) est indicatif : il n’apparaît pas sur le devis.</span>` : ''}
-        </section>` : '<p class="sx-aide">Les montants et le devis PDF sont faits par un administrateur.</p>'}
-
-        ${admin && d ? this._chfHtmlEtats(d) : ''}
+        <aside class="ch-cote">
+          ${admin ? `<div class="ch-htbox"><span>Total HT${d ? ' · ' + _otEsc(_chfNumero(d)) : ''}</span><b>${_chfEuros(calc.ht)}</b></div>
+          <div class="ch-ttcl">TVA ${CHF_TVA} % ${_chfEuros(t.tva)} · Total TTC : <b>${_chfEuros(t.ttc)}</b></div>
+          <div class="ch-split">
+            <div><b>${_chfEuros(calc.mo)}</b><span>MO</span></div>
+            <div><b>${_chfEuros(calc.pc)}</b><span>Pièces</span></div>
+            <div><b>${temps ? Math.floor(temps / 60) + ' h ' + String(temps % 60).padStart(2, '0') : '—'}</b><span title="MO ÷ ${_otEsc(taux)} €/h, indicatif, pas sur le devis">Temps</span></div>
+          </div>` : `<div class="ch-htbox"><span>${d ? _otEsc(_chfNumero(d)) : 'Nouveau devis'}</span><b class="ch-htbox-petit">${Object.values(e.sel).filter(s => s.mo || s.pc).length} opération(s)</b></div>
+          <p class="sx-aide">Les montants et le PDF sont faits par un administrateur.</p>`}
+          <div class="ch-boutons">
+            ${modif ? `<button type="button" class="sx-btn sx-btn-principal ch-btn-grand" id="ch-enr" ${calc.ht || !admin ? '' : 'disabled'} onclick="App.chfEnregistrer()">${d ? (e.modifie || (admin && !d.pdf) ? 'Enregistrer' + (admin ? ' + PDF' : '') : 'Enregistré ✓') : 'Enregistrer le devis' + (admin ? ' + PDF' : '')}</button>` : ''}
+            ${admin && d && d.pdf && !e.modifie && modif ? `<button type="button" class="sx-btn sx-btn-second" onclick="App.chfEnvoyer([${Number(d.id)}])">${d.statut === 'envoye' ? 'Renvoyer à LOXAM…' : 'Envoyer à LOXAM…'}</button>` : ''}
+            <div class="ch-deux">
+              ${admin && (d || calc.ht) ? `<button type="button" class="sx-btn sx-btn-discret" onclick="App.chfApercu()">Aperçu PDF</button>` : ''}
+              ${d && d.pdf && d.pdf.url && admin ? `<a class="sx-btn sx-btn-discret" href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener">PDF enregistré</a>` : ''}
+            </div>
+            ${suivant ? `<button type="button" class="sx-btn sx-btn-discret" onclick="App.chfChiffrer('${_otEsc(suivant.code)}')">Établi suivant : ${_otEsc(suivant.numModule || suivant.code)} →</button>` : ''}
+          </div>
+          ${admin && d ? this._chfHtmlEtats(d) : ''}
+        </aside>
       </main>
-      <div class="sx-pied"><div class="sx-pied-in ch-pied-boutons">
-        ${admin && (d || calc.ht) ? `<button type="button" class="sx-btn sx-btn-discret" onclick="App.chfApercu()">Aperçu du PDF</button>` : ''}
-        <span style="flex:1"></span>
-        ${admin && d && d.pdf && !e.modifie && modif ? `<button type="button" class="sx-btn sx-btn-second" onclick="App.chfEnvoyer([${Number(d.id)}])">${d.statut === 'envoye' ? 'Renvoyer…' : 'Envoyer à LOXAM…'}</button>` : ''}
-        ${modif ? `<button type="button" class="sx-btn sx-btn-principal" id="ch-enr" ${calc.ht || !admin ? '' : 'disabled'} onclick="App.chfEnregistrer()">${d ? (e.modifie || (admin && !d.pdf) ? 'Enregistrer' : 'Enregistré ✓') : 'Enregistrer le devis'}</button>` : ''}
-      </div></div>
     </div>`;
+  },
+
+  // Prochain établi « à chiffrer » (enchaîner les devis comme le bouton « Établi suivant » de l'outil)
+  _chfSuivant() {
+    const e = this._chfEtat().edit;
+    return this._chfAChiffrer().find(m => !e || m.code !== e.code_planning) || null;
   },
 
   _chfHtmlEtats(d) {
@@ -365,8 +409,8 @@ Object.assign(App, {
       d.envoye_le ? 'envoyé le ' + _chfDateCourte(d.envoye_le) + (d.envoye_par ? ' par ' + d.envoye_par : '') : '',
       d.pdf && d.pdf.url ? '' : 'pas encore de PDF',
     ].filter(Boolean).join(' · ');
-    return `<section class="sx-section">
-      <h2 class="sx-h2">Suivi</h2>
+    return `<section class="ch-suivi">
+      <span class="ch-lbl">Suivi</span>
       <p class="sx-aide">${_otEsc(hist)}${d.pdf && d.pdf.url ? ` · <a href="${_otEsc(d.pdf.url)}" target="_blank" rel="noopener">${_otEsc(d.pdf.nom || 'PDF')}</a>` : ''}</p>
       ${b.length ? `<div class="ch-etats">${b.join('')}</div>` : ''}
     </section>`;
