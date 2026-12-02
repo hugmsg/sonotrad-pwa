@@ -95,8 +95,14 @@ function _cdeAnalyser(texte) {
   d.libelle = art ? art[2].trim() : (g(/^[ \t]*(SOUS ENSEMBLE[^\n]*)$/im) || '');
   d.total_ht = _cdeNombre(g(/Total\s+HT\s*:?\s*(\d[\d., \u00a0]*\d)/i));
   d.affaire = g(/AF+AIRE\s*N\s*[°ºo]?\s*:?\s*(\S+)/i);
+  // N° du module : 1re ligne des Commentaires (lignes d'étoiles sautées) ; commandes d'établis (2026-12-02) :
+  // « CODE ÉTABLI : 422914 » (l'OCR peut perdre l'accent ou lire « ETABL1 »)
   const ic = idx(/^Commentaires\s*:?$/i);
-  d.ref_module = ic >= 0 && lignes[ic + 1] ? ((lignes[ic + 1].match(/^([A-Za-z0-9]+)$/) || [])[1] || '') : '';
+  const apres = ic >= 0 ? lignes.slice(ic + 1).find(l => !/^[*\s]+$/.test(l)) || '' : '';
+  d.ref_module = (apres.match(/^([A-Za-z0-9]+)$/) || [])[1]
+    || g(/CODE\s+[ÉE]TABL[I1l]\s*[:.]?\s*([A-Za-z0-9]{4,})/i)
+    || g(/CODE\s+MODULE\s*[:.]?\s*([A-Za-z0-9]{4,})/i);
+  if (!d.libelle) d.libelle = g(/^[ \t]*(SOUS ENS[^\n]*?)(?:[ \t]+[\d., ]+[.,]\d{2}.*)?$/im) || '';
   d.destination = g(/^\s*POUR\s+(.+?)\s*$/im);
   d.client = (d.destination.match(/(\d{4})\s*$/) || [])[1] || '';
   const ie = idx(/^Exp[ée]dier\s+l.article/i), id = idx(/^Date\s+souhait/i);
