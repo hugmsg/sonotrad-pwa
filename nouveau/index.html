@@ -307,6 +307,8 @@
     <div class="view" id="view-ot-tarifs"><div id="ot-tarifs-root"></div></div>
     <div class="view" id="view-ot-bord"><div id="ot-bord-root"></div></div>
     <div class="view" id="view-ot-commandes"><div id="ot-commandes-root"></div></div>
+    <!-- VIEW : COMMANDES LOXAM reçues, centre de tri (voir recues.js) -->
+    <div class="view" id="view-cmd-recues"><div id="cmd-recues-root"></div></div>
     <!-- VIEWS : CHIFFRAGE, devis avant travaux (voir chiffrage.js) -->
     <div class="view" id="view-chf-liste"><div id="chf-liste-root"></div></div>
     <div class="view" id="view-chf-devis"><div id="chf-devis-root"></div></div>
@@ -523,6 +525,12 @@
             <div class="activity-icon">🧾</div>
             <div class="activity-name">Chiffrage</div>
             <div class="activity-desc">Devis établis · À chiffrer</div>
+          </div>
+          <!-- Commandes LOXAM (centre de tri des commandes reçues) : admins -->
+          <div class="activity-card" id="lxmenu-cmd-card" data-ready="true" onclick="App.cmdOuvrir()" style="display:none;grid-column:1/-1;">
+            <div class="activity-icon">📥</div>
+            <div class="activity-name">Commandes</div>
+            <div class="activity-desc">Reçues · Reconditionnement · Expéditions</div>
           </div>
         </div>
       </div>

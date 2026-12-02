@@ -199,3 +199,144 @@ Object.assign(App, {
     return r ? r.objet : '';
   },
 });
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Activité « Commandes » de LOXAM (2026-12-02, admins) — centre de tri de TOUTES les commandes reçues
+   Vue cmd-recues : tous les PDF relevés dans Outlook (tous types), Voir / Importer / « Ne nous concerne pas »
+   (= rangé dans « Traités » sans rien enregistrer, comme « Classer sans importer »). Onglets vers les écrans existants :
+   Reconditionnement › Commandes (import, contrôle OT ou DEVIS pour un matériel chiffré, EBP) et Production › Expéditions.
+   Les anciennes entrées restent (décision du 02/12).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// Circuit d'import d'un type de PDF reçu : reconditionnement (cde) ou ordres d'expédition (exp)
+const CMD_CIRCUIT = { RECOND: 'cde', EXP: 'exp', ENLEV: 'exp', AUTRE: 'exp' };
+const CMD_TYPES = [['', 'Tous'], ['RECOND', 'Reconditionnement'], ['EXP', 'Expédition'], ['ENLEV', 'Enlèvement'], ['AUTRE', 'Autre']];
+
+Object.assign(App, {
+
+  cmdOuvrir() {
+    if (!this._otAdmin()) { this.toast('⛔ Réservé aux administrateurs'); return; }
+    S.cmd = S.cmd || { type: '', sel: new Set() };
+    this.go('cmd-recues');
+  },
+
+  // Onglets en haut à droite : Reçues · Reconditionnement · Expéditions (écrans existants)
+  _cmdNav(actif) {
+    const b = (cle, texte, action) => `<button type="button" class="pb-nav-btn" aria-pressed="${actif === cle}" onclick="${actif === cle ? '' : action}">${texte}</button>`;
+    return `<nav class="pb-nav" aria-label="Vues">${b('recues', 'Reçues', 'App.cmdOuvrir()')}${b('cde', 'Reconditionnement', 'App.cmdVersRecond()')}${b('exp', 'Expéditions', 'App.cmdVersExp()')}</nav>`;
+  },
+  cmdVersRecond() { S.ot.retour = 'loxam'; this.go('ot-commandes'); },
+  cmdVersExp() {
+    S.pb = S.pb || { etapes: [], filtre: '', type: '', q: '', replies: {}, fiches: null, fichesChargement: false };
+    S.pb.vue = 'exp';
+    this.go('prod-bureau');
+    this._expCharger();
+  },
+
+  async _cmdCharger(force = false) {
+    S.cmd = S.cmd || { type: '', sel: new Set() };
+    this._cmdRendre();
+    await this._recCharger(true);
+    if (S.view === 'cmd-recues') this._cmdRendre();
+    const l = (S.rec && S.rec.liste) || [];
+    if (l.length) this._recPrecharger(l.slice(0, 12));
+  },
+
+  _cmdListe() {
+    const t = S.cmd.type;
+    return ((S.rec && S.rec.liste) || []).filter(r => !t || r.type === t).slice().sort((a, b) => String(b.recu || '').localeCompare(String(a.recu || '')));
+  },
+
+  _cmdRendre() {
+    const el = document.getElementById('cmd-recues-root');
+    if (!el) return;
+    const R = this._recEtat(), C = S.cmd;
+    const tous = R.liste || [];
+    C.sel = new Set([...C.sel].filter(id => tous.some(r => r.id === id)));
+    const n = t => tous.filter(r => !t || r.type === t).length;
+    const l = this._cmdListe();
+    _sxGarderDefilement(el);
+    el.innerHTML = `<div class="sx-ecran">
+      ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Commandes',
+        sousTitre: R.liste ? tous.length + ' PDF reçu' + (tous.length > 1 ? 's' : '') + ' à traiter' : 'chargement…', large: true, bandeau: this._cmdNav('recues') })}
+      <main class="sx-contenu ch-liste">
+        <div class="ch-barre">
+          <div class="ch-onglets" role="group" aria-label="Type">${CMD_TYPES.map(([t, nom]) =>
+            `<button type="button" class="pb-onglet" aria-pressed="${C.type === t}" onclick="App.cmdType('${t}')">${nom}${R.liste ? ' <b>' + n(t) + '</b>' : ''}</button>`).join('')}</div>
+          <span style="flex:1"></span>
+          <button type="button" class="sx-btn sx-btn-discret ch-actualiser" onclick="App._cmdCharger(true)">Actualiser</button>
+        </div>
+        <p class="sx-aide">PDF des mails « CDE » de LOXAM relevés dans Outlook. « Importer » les envoie dans le bon circuit (reconditionnement : contrôle par rapport à l’OT, ou au devis pour un matériel chiffré ; expédition : ordre et LV). « Ne nous concerne pas » les range dans « Traités » sans rien enregistrer.</p>
+        ${!R.liste ? '<div class="sx-chargement">Lecture du dossier « Commandes reçues »…</div>'
+          : !l.length ? '<div class="sx-carte"><div class="sx-vide">Aucune commande reçue en attente.</div></div>'
+          : `<div class="sx-carte cd-tableau-cadre"><table class="cd-tableau ch-tableau">
+            <thead><tr><th class="cd-case"><input type="checkbox" aria-label="Tout sélectionner" ${l.every(r => C.sel.has(r.id)) ? 'checked' : ''} onclick="App.cmdSelTout(this.checked)"></th>
+              <th>Reçu</th><th>Objet du mail</th><th>Type</th><th class="cd-fin">Actions</th></tr></thead><tbody>
+            ${l.map(r => {
+              const id = _otEsc(r.id);
+              const imp = r.type === 'AUTRE'
+                ? `<button type="button" class="ch-act ch-act-bleu" onclick="App.cmdImporter(['${id}'],'cde')">Importer en recond.</button><button type="button" class="ch-act ch-act-bleu" onclick="App.cmdImporter(['${id}'],'exp')">en expédition</button>`
+                : `<button type="button" class="ch-act ch-act-bleu" onclick="App.cmdImporter(['${id}'])">Importer</button>`;
+              return `<tr>
+                <td class="cd-case"><input type="checkbox" ${C.sel.has(r.id) ? 'checked' : ''} aria-label="${_otEsc(r.objet)}" onclick="App.cmdSel('${id}', this.checked)"></td>
+                <td class="rec-date">${_otEsc(_recDate(r.recu))}</td>
+                <td>${_otEsc(r.objet)}<div class="sx-aide">${_otEsc(r.piece)}</div>
+                  ${r.type === 'ENLEV' ? '<div class="cd-al-info">Enlèvement : pas un ordre d’expédition</div>' : ''}
+                  ${/ANNUL/i.test(r.objet) ? '<div class="cd-al-attention">Annule et remplace : comparer avec la commande déjà enregistrée</div>' : ''}</td>
+                <td><span class="ch-statut cmd-type-${_otEsc(r.type)}">${_otEsc(REC_NOMS[r.type] || r.type)}</span></td>
+                <td class="cd-fin"><div class="ch-acts">
+                  <button type="button" class="ch-act" onclick="App.cmdVoir('${id}')">Voir</button>${imp}
+                  <button type="button" class="ch-act ch-act-discret" onclick="App.cmdEcarter(['${id}'])" title="Ranger dans « Traités » sans rien enregistrer">Ne nous concerne pas</button>
+                </div></td>
+              </tr>`;
+            }).join('')}</tbody></table></div>`}
+      </main>
+      <div class="sx-pied" id="cmd-actions" ${C.sel.size ? '' : 'hidden'}>${this._cmdHtmlActions()}</div>
+    </div>`;
+  },
+
+  _cmdHtmlActions() {
+    const C = S.cmd, n = C.sel.size;
+    if (!n) return '';
+    const sel = ((S.rec && S.rec.liste) || []).filter(r => C.sel.has(r.id));
+    const circuits = new Set(sel.map(r => CMD_CIRCUIT[r.type] || 'exp'));
+    return `<div class="sx-pied-in">
+      <div class="sx-pied-texte"><span class="sx-pied-titre">${n} PDF sélectionné${n > 1 ? 's' : ''}</span>
+        ${circuits.size > 1 ? '<span class="sx-aide">Reconditionnement et expéditions mélangés : importer par type</span>' : ''}</div>
+      <button type="button" class="sx-btn sx-btn-discret" onclick="App.cmdEcarter([...S.cmd.sel])">Ne nous concerne pas</button>
+      <button type="button" class="sx-btn sx-btn-principal" ${circuits.size > 1 ? 'disabled' : ''} onclick="App.cmdImporter([...S.cmd.sel])">Importer</button>
+    </div>`;
+  },
+
+  cmdType(t) { S.cmd.type = t; this._cmdRendre(); },
+  cmdSel(id, on) {
+    if (on) S.cmd.sel.add(id); else S.cmd.sel.delete(id);
+    const b = document.getElementById('cmd-actions');
+    if (b) { b.hidden = !S.cmd.sel.size; b.innerHTML = this._cmdHtmlActions(); }
+  },
+  cmdSelTout(on) { S.cmd.sel = new Set(on ? this._cmdListe().map(r => r.id) : []); this._cmdRendre(); },
+  cmdVoir(id) { this._recVoir(((S.rec && S.rec.liste) || []).find(r => r.id === id)); },
+
+  async cmdEcarter(ids) {
+    const sel = ((S.rec && S.rec.liste) || []).filter(r => ids.includes(r.id));
+    if (!sel.length) return;
+    const ok = await this._otConfirmer({ titre: 'Ne nous concerne pas ?',
+      texte: sel.length + ' PDF ' + (sel.length > 1 ? 'seront rangés' : 'sera rangé') + ' dans « Traités » sans rien enregistrer (ils restent sur le Drive).', ok: 'Ranger' });
+    if (!ok) return;
+    const n = await this._recClasser(sel.map(r => r.id));
+    if (n) this.toast('✓ ' + n + ' PDF rangé' + (n > 1 ? 's' : '') + ' dans « Traités »', 3000);
+    S.cmd.sel = new Set();
+    this._cmdRendre();
+  },
+
+  // Import : on ouvre l'écran du circuit (Reconditionnement › Commandes ou Production › Expéditions) puis l'import habituel
+  async cmdImporter(ids, circuit = null) {
+    const sel = ((S.rec && S.rec.liste) || []).filter(r => ids.includes(r.id));
+    if (!sel.length) return;
+    const c = circuit || CMD_CIRCUIT[sel[0].type] || 'exp';
+    if (!circuit && sel.some(r => (CMD_CIRCUIT[r.type] || 'exp') !== c)) return this.toast('Reconditionnement et expéditions mélangés : importer par type');
+    S.cmd.sel = new Set();
+    if (c === 'cde') this.cmdVersRecond(); else this.cmdVersExp();
+    await this._recImporter(c === 'cde' ? 'cde' : 'exp', sel);
+  },
+});

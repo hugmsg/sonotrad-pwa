@@ -190,7 +190,7 @@ Object.assign(App, {
           <td><a href="#" class="ch-num" onclick="App.chfOuvrirDevis(${Number(d.id)});return false;">${_otEsc(_chfNumero(d))}</a></td>
           <td><b>${_otEsc(CHF_QUOI[d.modele] || '')} ${_otEsc(d.numero_parc || '')}</b> <span class="ch-code">${_otEsc(d.code_planning)}</span>${d.modele !== 'etabli' ? ' <span class="sx-aide">indicatif</span>' : ''}</td>
           <td>${_otEsc(d.agence || '')}</td>
-          <td><span class="ch-statut ch-statut-${_otEsc(d.statut)}">${_otEsc(CHF_STATUTS[d.statut] || d.statut)}</span>${d.statut === 'brouillon' && !d.pdf && admin ? ' <span class="sx-aide">sans PDF</span>' : ''}</td>
+          <td><span class="ch-statut ch-statut-${_otEsc(d.statut)}">${_otEsc(CHF_STATUTS[d.statut] || d.statut)}</span>${d.statut === 'brouillon' && !d.pdf && admin ? ' <span class="sx-aide">sans PDF</span>' : ''}${d.commande_ref ? '<div class="sx-aide">cde ' + _otEsc(d.commande_ref) + '</div>' : ''}</td>
           ${admin ? `<td class="cd-num">${_chfEuros(d.total_ht)}</td>` : ''}
           <td><span class="sx-aide">${_otEsc(_chfDateCourte(d.modifie_le))}${d.modifie_par ? ' · ' + _otEsc(d.modifie_par) : ''}</span></td>
           <td class="cd-fin">${this._chfHtmlActionsLigne(d, admin)}</td>

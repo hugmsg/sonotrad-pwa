@@ -324,7 +324,7 @@ Object.assign(App, {
           <td><b>${_otEsc(c.code_planning || '—')}</b> <span class="sx-aide">${_otEsc(c.ref_module || '')}${m ? ' · ' + (m.parti ? 'parti' : 'sur parc') : ''}</span></td>
           <td>${_otEsc(c.destination || c.client || '')}</td>
           <td class="cd-num">${_cdeEuros(c.total_ht)}</td>
-          <td>${this._cdeHtmlVerif(c.verif_prix)}${c.ot_numero ? `<div class="sx-aide">OT ${_otEsc(c.ot_numero)}</div>` : ''}</td>
+          <td>${this._cdeHtmlVerif(c.verif_prix)}${c.ot_numero ? `<div class="sx-aide">${/^DEV-/.test(c.ot_numero) ? 'Devis' : 'OT'} ${_otEsc(c.ot_numero)}</div>` : ''}</td>
           <td>${annulee ? `<span class="sx-aide" title="${_otEsc(c.motif_annulation || '')}">annulée</span>` : c.ebp_le ? `<span class="sx-aide">exportée le ${new Date(c.ebp_le).toLocaleDateString('fr-FR')}</span>` : '<span class="cd-aexporter">à exporter</span>'}</td>
           <td class="cd-fin">${pdf}${annulee ? '' : ` <button type="button" class="cd-lien" onclick="App.cdeAnnuler(${Number(c.id)})">Annuler…</button>`}</td>
         </tr>`;
@@ -500,6 +500,8 @@ Object.assign(App, {
       } else it.ver = ver[it.debutVer] || null;
       // Module absent du Planning : code trouvé par l'historique des OT (même n° de module)
       if (!it.code && it.ver && it.ver.ot && it.ver.ot.code) { it.code = it.ver.ot.code; it.codeParOt = true; }
+      // … ou par le devis (validation de chiffrage, 2026-12-02 : établi hors Planning)
+      if (!it.code && it.ver && it.ver.devis && it.ver.devis.code) { it.code = it.ver.devis.code; it.codeParDevis = true; }
       this._cdeAlertes(it);
     });
     // Le même n° deux fois dans l'import
@@ -520,8 +522,9 @@ Object.assign(App, {
     if (it.ver && it.ver.deja) bloque('Déjà enregistrée' + (it.ver.deja.code ? ' (' + it.ver.deja.code + ')' : '') + ' le ' + new Date(it.ver.deja.le).toLocaleDateString('fr-FR'));
     const m = it.code ? this._cdeModuleParCode(it.code) : null;
     it.module = m;
-    if (!it.code) bloque('Module introuvable au Planning et dans les OT : choisir le code (Vérifier / corriger)');
+    if (!it.code) bloque('Module introuvable au Planning, dans les OT et les devis : choisir le code (Vérifier / corriger)');
     else if (it.codeParOt) attention('Module absent du Planning — code trouvé par l’historique des OT');
+    else if (it.codeParDevis) info('Matériel absent du Planning — code trouvé par le devis');
     if (it.candidats && it.candidats.length > 1 && !it.codeChoisi) {
       if (it.passageAuto === 'ot_recent') info(it.candidats.length + ' passages au Planning : ' + it.code + ' retenu (OT le plus récent)');
       else attention(it.candidats.length + ' passages de ce module au Planning : vérifier le passage (Vérifier / corriger)');
@@ -531,12 +534,20 @@ Object.assign(App, {
     if (!d.client && agPlan) { d.client = String(agPlan).padStart(4, '0'); it.clientParPlanning = true; info('Agence absente du bon : ' + d.client + ' prise au Planning'); }
     else if (!d.client) attention('Code agence absent du bon');
     else if (agPlan && _cdeAgence(agPlan) !== _cdeAgence(d.client)) attention('Agence ' + d.client + ' sur le bon, ' + agPlan + ' au Planning');
-    // Prix
+    // Prix : un matériel chiffré (devis) est comparé au DEVIS ; sinon à l'OT
     const ot = it.ver && it.ver.ot;
-    if (ot && ot.total != null && d.total_ht != null) {
+    const devis = it.ver && it.ver.devis;
+    it.devis = devis || null;
+    if (devis) {
+      info('Validation de chiffrage : devis ' + devis.numero + ' (' + ({ brouillon: 'brouillon', envoye: 'envoyé', commande: 'déjà commandé' }[devis.statut] || devis.statut) + ')'
+        + (devis.modele && devis.modele !== 'etabli' ? ', chiffrage indicatif' : ''));
+      if (d.total_ht != null && Math.abs(Number(devis.total) - Number(d.total_ht)) > 0.01) attention('Montant ' + _cdeEuros(d.total_ht) + ' ≠ devis ' + _cdeEuros(devis.total));
+      if (devis.statut === 'commande' && devis.commande_ref && devis.commande_ref !== d.numero) attention('Devis déjà commandé par la commande ' + devis.commande_ref);
+      if (devis.statut === 'brouillon') attention('Devis encore en brouillon (pas envoyé à LOXAM)');
+    } else if (ot && ot.total != null && d.total_ht != null) {
       if (Math.abs(Number(ot.total) - Number(d.total_ht)) > 0.01) attention('Montant ' + _cdeEuros(d.total_ht) + ' ≠ OT ' + _cdeEuros(ot.total));
       if (ot.statut === 'a_valider') info('OT comparé : fiche pas encore validée');
-    } else if (it.code) attention('Aucun OT trouvé pour ce module');
+    } else if (it.code && !devis) attention('Aucun OT trouvé pour ce module');
     if (it.ver && it.ver.autres && it.ver.autres.length) attention('Autre commande sur ce module : ' + it.ver.autres.join(', '));
     if (m && m.parti) info('Module parti');
     else if (m && !(m.d.status && m.d.status.termine)) info('Module pas encore terminé');
@@ -544,7 +555,9 @@ Object.assign(App, {
     it.alertes = a;
     it.bloque = a.some(x => x.niv === 'bloque');
     it.coche = !it.bloque && (it.corrige || !a.some(x => x.niv === 'attention'));
-    it.verif = !it.code ? 'CODE NON TROUVE' : !(ot && ot.total != null) ? 'SANS OT'
+    it.verif = !it.code ? 'CODE NON TROUVE'
+      : devis ? (d.total_ht != null && Math.abs(Number(devis.total) - Number(d.total_ht)) > 0.01 ? 'ECART PDF=' + d.total_ht + ' DEVIS=' + Number(devis.total) : 'OK')
+      : !(ot && ot.total != null) ? 'SANS OT'
       : Math.abs(Number(ot.total) - Number(d.total_ht)) > 0.01 ? 'ECART PDF=' + d.total_ht + ' OT=' + Number(ot.total) : 'OK';
   },
 
@@ -572,9 +585,9 @@ Object.assign(App, {
     if (!imp.items.length) return `<div class="sx-carte"><div class="sx-vide">Aucun bon de commande trouvé dans ce PDF.</div></div>${this._cdeHtmlIgnorees()}`;
     const niv = { bloque: 'cd-al-bloque', attention: 'cd-al-attention', info: 'cd-al-info' };
     return `<div class="sx-carte cd-tableau-cadre"><table class="cd-tableau">
-      <thead><tr><th class="cd-case"></th><th>N° commande</th><th>Module</th><th>Agence</th><th class="cd-num">Montant HT</th><th class="cd-num">OT</th><th>Contrôle</th><th></th></tr></thead><tbody>
+      <thead><tr><th class="cd-case"></th><th>N° commande</th><th>Module</th><th>Agence</th><th class="cd-num">Montant HT</th><th class="cd-num">OT / devis</th><th>Contrôle</th><th></th></tr></thead><tbody>
       ${imp.items.map(it => {
-        const d = it.d, ot = it.ver && it.ver.ot, m = it.module;
+        const d = it.d, ot = it.devis || (it.ver && it.ver.ot), m = it.module;
         return `<tr class="${it.bloque ? 'cd-ligne-bloquee' : ''}">
           <td class="cd-case"><input type="checkbox" ${it.coche ? 'checked' : ''} ${it.bloque || imp.enCours ? 'disabled' : ''} aria-label="Enregistrer ${_otEsc(d.numero)}" onclick="App.cdeCocher(${it.id}, this.checked)"></td>
           <td><b>${_otEsc(d.numero || '?')}</b>${it.source === 'ocr' ? ' <span class="cd-badge">OCR</span>' : ''}
@@ -725,12 +738,13 @@ Object.assign(App, {
     let faits = 0; const notes = [], nouveaux = [];
     for (const it of aFaire) {
       this.toast('⏳ ' + (faits + 1) + ' / ' + aFaire.length + ' — commande ' + it.d.numero + '…', 60000);
-      const d = it.d, ot = it.ver && it.ver.ot;
+      const d = it.d, ot = it.devis || (it.ver && it.ver.ot);   // devis : son n° (DEV-…) prend la place de l'OT comparé
       const commande = {
         numero: d.numero, date_commande: d.date_commande, quantite: d.quantite, libelle: d.libelle, total_ht: d.total_ht,
         affaire: d.affaire, ref_module: d.ref_module, destination: d.destination, client: d.client, adresse: d.adresse,
         date_souhaitee: d.date_souhaitee, code_planning: it.code, ot_numero: ot ? ot.numero : '', ot_total: ot ? ot.total : '',
         verif_prix: it.verif, source: it.corrige && it.source === 'texte' ? 'manuel' : it.source,
+        devis_id: it.devis && (it.devis.statut !== 'commande' || it.devis.commande_ref === d.numero) ? it.devis.id : '',
       };
       try {
         const r = await this._otPost({ action: 'cde_enregistrer', commande, pdf: it.b64, nom: it.fichier }, 90000);
@@ -741,6 +755,8 @@ Object.assign(App, {
         if (p.startsWith('autre:')) notes.push(d.numero + ' : le Planning garde la commande ' + p.slice(6));
         else if (p.startsWith('erreur:')) notes.push(d.numero + ' : Planning non mis à jour (' + p.slice(7) + ')');
         else if (p === 'absent') notes.push(d.numero + ' : module absent du Planning (commande enregistrée)');
+        if (r.devis && r.devis.erreur) notes.push(d.numero + ' : devis non passé « commandé » (' + r.devis.erreur + ')');
+        else if (r.devis && r.devis.numero) { notes.push('devis ' + r.devis.numero + ' commandé'); if (S.chf) S.chf.devis = null; }
       } catch (e) { it.erreurEnr = e.message; }
     }
     if (imp.dejaEbp && nouveaux.length) {

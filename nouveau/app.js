@@ -219,6 +219,7 @@ const App = {
     if (view === 'ot-bord')       this.otBordInit();
     if (view === 'ot-commandes')  this._cdeCharger();
     if (view === 'chf-liste')     this._chfCharger();
+    if (view === 'cmd-recues')    this._cmdCharger();
     if (view === 'chf-devis')     this._chfRendreDevis();
     if (view === 'prod-bureau')   this.prodBureauInit();
     if (view.startsWith('stk-'))  this._stkAfficher(view);
@@ -276,7 +277,7 @@ const App = {
     const v      = S.view;
     const onHome = v === 'home';
     // Écrans du socle commun (socle.css) : ils portent leur propre en-tête.
-    document.body.classList.toggle('socle', v.startsWith('ot-') || v.startsWith('chf-') || v.startsWith('stk-') || v.startsWith('prod-') || v === 'lvu-form');
+    document.body.classList.toggle('socle', v.startsWith('ot-') || v.startsWith('chf-') || v.startsWith('cmd-') || v.startsWith('stk-') || v.startsWith('prod-') || v === 'lvu-form');
     document.body.classList.toggle('pb-plein', v === 'prod-bureau' || v === 'ot-commandes');   // tableau Production : pleine largeur, seul le tableau défile
 
     // ── Nav : cachée sur l'accueil, tabs selon activité ─────────────────
@@ -397,6 +398,8 @@ const App = {
     if (lxRecondCard) lxRecondCard.style.display = recondOk ? '' : 'none';
     const lxChfCard = document.getElementById('lxmenu-chf-card');   // Chiffrage : mêmes droits
     if (lxChfCard) lxChfCard.style.display = recondOk ? '' : 'none';
+    const lxCmdCard = document.getElementById('lxmenu-cmd-card');   // Commandes : admins
+    if (lxCmdCard) lxCmdCard.style.display = isAdmin ? '' : 'none';
     const fillTestBtn = document.getElementById('btn-fill-test');
     if (fillTestBtn) fillTestBtn.style.display = isAdmin ? '' : 'none';
 

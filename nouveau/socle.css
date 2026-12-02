@@ -1153,3 +1153,9 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
   .ch-op-montant, .ch-op-hd span:last-child { display: none; }
   .ch-case { font-size: 13px; }
 }
+
+/* Commandes reçues (recues.js, activité Commandes, 2026-12-02) */
+.cmd-type-RECOND { background: var(--sx-vert-fond); color: var(--sx-vert); }
+.cmd-type-EXP    { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
+.cmd-type-ENLEV  { background: var(--sx-orange-fond); color: var(--sx-orange); }
+.cmd-type-AUTRE  { background: #EEF2F5; color: var(--sx-gris); }
