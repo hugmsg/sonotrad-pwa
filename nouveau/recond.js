@@ -293,14 +293,16 @@ Object.assign(App, {
     const item = f => {
       const m = parCode.get(String(f.code_planning || '').toUpperCase());
       const st = m ? this._otStatutModule(m) : null;
-      return `<button type="button" class="sx-item" onclick="App.otOuvrirFiche(${Number(f.id)})">
+      // Ligne = bouton « ouvrir la fiche » + bouton « Dossier » (dossier Drive du module, 2026-12-02)
+      return `<div class="sx-item sx-item-fiche"><button type="button" class="sx-item-btn sx-item-fiche-btn" onclick="App.otOuvrirFiche(${Number(f.id)})">
         <div class="sx-item-texte">
           <span class="sx-item-titre"><span class="sx-ref">${_otEsc(f.code_planning)}</span>${_otEsc([f.numero_module, m && m.chantier ? m.chantier : f.agence].filter(Boolean).map(x => ' · ' + x).join(''))}</span>
           <span class="sx-item-detail">${st ? `<span class="sx-tag-planning sx-tp-${_otEsc(st.classe)}" title="Étape au Planning">${_otEsc(st.texte)}</span> ` : ''}${_otEsc([f.type_module, f.numero_ot, f.saisi_par, _otDate(f.modifie_le)].filter(Boolean).join(' · '))}</span>
         </div>
         <span class="sx-item-stock">${f.stock_le ? `<span class="sx-tag-planning sx-tag-stock" title="Fournitures sorties du stock le ${_otEsc(new Date(f.stock_le).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short' }))}">stock sorti</span>` : ''}</span>
         ${admin && f.total_ht !== undefined ? `<span class="sx-montant">${_otEuros(f.total_ht)}</span>` : ''}
-      </button>`;
+      </button>
+      <button type="button" class="sx-btn sx-btn-discret sx-item-dossier" onclick="App.otDossier('${_otEsc(f.code_planning)}')" title="Dossier Drive du module (photos, documents)">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button></div>`;
     };
 
     const aOuvrir = this._otModulesAOuvrir();
@@ -578,6 +580,24 @@ Object.assign(App, {
     if (S.view === 'ot-fiche') this._otRendreFiche(); else this.go('ot-fiche');
   },
 
+  // Dossier Drive d'un module / établi (2026-12-02) : lien porté par le code au Planning, sinon aux Partis, sinon aux Arrivées
+  // (établi hors Planning). L'onglet s'ouvre tout de suite (sinon le navigateur bloque la fenêtre), puis on y met le lien.
+  async otDossier(code) {
+    const fen = window.open('', '_blank');
+    try {
+      for (const source of ['production', 'archive', 'arrivals']) {
+        const r = await _fetchWithTimeout(`${S.apiUrl}?action=drive_link&code=${encodeURIComponent(code)}&source=${source}`, {}, 20000);
+        const d = await r.json();
+        if (d.status === 'ok' && d.lienDrive) { if (fen) fen.location.href = d.lienDrive; else window.open(d.lienDrive, '_blank'); return; }
+      }
+      if (fen) fen.close();
+      this.toast('Aucun dossier Drive trouvé pour ' + code);
+    } catch (e) {
+      if (fen) fen.close();
+      this.toast('Dossier indisponible : ' + e.message, 4000);
+    }
+  },
+
   _otModifiable() {
     const f = S.ot.fiche;
     return !!f && (f.statut === 'brouillon' || (f.statut === 'a_valider' && this._otAdmin()));
@@ -598,7 +618,8 @@ Object.assign(App, {
       <span class="sx-statut-nom">${_otEsc(t[0])}</span>
       ${f.numero_ot ? `<span class="sx-statut-num">${_otEsc(f.numero_ot)}</span>` : ''}
       <span class="sx-statut-texte">${_otEsc(t[1])}</span>
-      ${droite || this._otHtmlBoutonModele ? `<span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">${this._otHtmlBoutonModele ? this._otHtmlBoutonModele() : ''}${droite}</span>` : ''}
+      <span style="margin-left:auto;display:flex;gap:6px;flex-wrap:wrap;">${this._otHtmlBoutonModele ? this._otHtmlBoutonModele() : ''}${droite}
+        <button type="button" class="sx-btn sx-btn-discret sx-statut-dossier" onclick="App.otDossier('${_otEsc(f.code_planning)}')" title="Dossier Drive du module (photos, documents)">${typeof _PB_SVG_DOSSIER !== 'undefined' ? _PB_SVG_DOSSIER : ''}Dossier</button></span>
     </div>`;
   },
 

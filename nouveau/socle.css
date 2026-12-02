@@ -1173,3 +1173,8 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 .et-aj-champ { width: 100%; height: 40px; }
 .et-aj-montant { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .et-aj-montant input { width: 90px; height: 40px; text-align: right; }
+
+/* Bouton « Dossier » des fiches d'opérations (liste et bandeau de statut, 2026-12-02) */
+.sx-item-fiche { display: flex; align-items: center; gap: 8px; padding-right: 10px; }
+.sx-item-fiche-btn { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.sx-item-dossier, .sx-statut-dossier { height: 36px; padding: 0 10px; font-size: 13px; gap: 5px; flex-shrink: 0; color: var(--sx-bleu); }
