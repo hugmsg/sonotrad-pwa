@@ -1161,3 +1161,38 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+
+// Sélection d'une plage de cases avec Maj (2026-12-02, demande de Hugo) : cocher une case, puis Maj + clic sur une
+// autre = toutes les cases entre les deux prennent le même état. Listes concernées : tableau Production (#pb-corps,
+// cases .pb-sel), et tout tableau dont les cases sont dans une cellule .cd-case (Commandes reçues, Chiffrage,
+// commandes / expéditions, imports). Chaque case est « cliquée » : son propre onclick met à jour la sélection.
+(function () {
+  let dernier = null, enCours = false;
+  const groupeDe = cb => cb.closest('#pb-corps') || cb.closest('tbody');
+  const casesDe = g => [...g.querySelectorAll(g.id === 'pb-corps' ? 'input.pb-sel[data-sel]' : 'td.cd-case input[type="checkbox"]')];
+  const cle = cb => cb.dataset.sel || cb.dataset.id || cb.getAttribute('aria-label') || '';
+  // Maj + clic : pas de sélection de texte entre les deux clics
+  document.addEventListener('mousedown', e => {
+    if (e.shiftKey && e.target instanceof HTMLInputElement && e.target.type === 'checkbox') e.preventDefault();
+  }, true);
+  document.addEventListener('click', e => {
+    const cb = e.target;
+    if (enCours || !(cb instanceof HTMLInputElement) || cb.type !== 'checkbox') return;
+    const g = groupeDe(cb);
+    if (!g) return;
+    const liste = casesDe(g);
+    const j = liste.indexOf(cb);
+    if (j < 0) return;
+    if (e.shiftKey && dernier && dernier.racine === (g.id || g.closest('[id]')?.id || '')) {
+      const i = liste.findIndex(x => cle(x) === dernier.cle);
+      if (i >= 0 && i !== j) {
+        const [a, b] = i < j ? [i, j] : [j, i];
+        enCours = true;
+        try {
+          liste.slice(a, b + 1).forEach(x => { if (x !== cb && !x.disabled && x.checked !== cb.checked) x.click(); });
+        } finally { enCours = false; }
+      }
+    }
+    dernier = { racine: g.id || g.closest('[id]')?.id || '', cle: cle(cb) };
+  }, true);
+})();
