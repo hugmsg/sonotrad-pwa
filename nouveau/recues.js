@@ -264,6 +264,7 @@ Object.assign(App, {
           <div class="ch-onglets" role="group" aria-label="Type">${CMD_TYPES.map(([t, nom]) =>
             `<button type="button" class="pb-onglet" aria-pressed="${C.type === t}" onclick="App.cmdType('${t}')">${nom}${R.liste ? ' <b>' + n(t) + '</b>' : ''}</button>`).join('')}</div>
           <span style="flex:1"></span>
+          <button type="button" class="sx-btn sx-btn-second ch-actualiser" onclick="App.cmdRelever()" title="Lance la relève Outlook sur le PC de Hugo (lien sonotrad-releve://, installé par outlook/installer_lien_releve.ps1)">Relever les mails</button>
           <button type="button" class="sx-btn sx-btn-discret ch-actualiser" onclick="App._cmdCharger(true)">Actualiser</button>
         </div>
         <p class="sx-aide">PDF des mails « CDE » de LOXAM relevés dans Outlook. « Importer » les envoie dans le bon circuit (reconditionnement : contrôle par rapport à l’OT, ou au devis pour un matériel chiffré ; expédition : ordre et LV). « Ne nous concerne pas » les range dans « Traités » sans rien enregistrer.</p>
@@ -309,6 +310,29 @@ Object.assign(App, {
   },
 
   cmdType(t) { S.cmd.type = t; this._cmdRendre(); },
+
+  // Relève Outlook à la demande (2026-12-02) : le lien sonotrad-releve:// lance releve_commandes.py --manuel sur le PC
+  // où il est installé (fenêtre de résultat) ; les PDF déposés arrivent ensuite par la synchro Google Drive : la liste
+  // est relue plusieurs fois pendant 2 minutes.
+  cmdRelever() {
+    const a = document.createElement('a');
+    a.href = 'sonotrad-releve://lancer';
+    a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+    this.toast('⏳ Relève lancée sur ce PC (Outlook) — la liste se met à jour toute seule pendant 2 minutes', 6000);
+    const avant = new Set(((S.rec && S.rec.liste) || []).map(r => r.id));
+    clearTimeout(this._cmdReleveMinuteur);
+    let n = 0;
+    const tour = async () => {
+      n++;
+      await this._recCharger(true);
+      const nouveaux = ((S.rec && S.rec.liste) || []).filter(r => !avant.has(r.id)).length;
+      if (S.view === 'cmd-recues') this._cmdRendre();
+      if (nouveaux) return this.toast('✓ ' + nouveaux + ' nouveau' + (nouveaux > 1 ? 'x' : '') + ' PDF reçu' + (nouveaux > 1 ? 's' : ''), 4000);
+      if (n < 8) this._cmdReleveMinuteur = setTimeout(tour, 15000);
+    };
+    this._cmdReleveMinuteur = setTimeout(tour, 15000);
+  },
   cmdSel(id, on) {
     if (on) S.cmd.sel.add(id); else S.cmd.sel.delete(id);
     const b = document.getElementById('cmd-actions');
