@@ -1582,7 +1582,14 @@ Object.assign(App, {
      (admins + LOXAM) retire « de côté » au Planning (S) : le module redevient annonçable ; sur une ligne ni de côté
      ni annoncée, ⏸ apparaît en pâle au survol pour la mettre de côté. carte = version téléphone (pas de survol). */
   _pbHtmlPlace(l, carte) {
-    if (l.parti) return '';
+    // Parti (2026-12-02, demande de Hugo) : plus de « de côté », mais on montre s'il avait été annoncé (mail de dispo)
+    if (l.parti) {
+      const s = l.d.status;
+      if (!s) return '';
+      return s.mail
+        ? `<span class="pb-annonce" title="Parti — mail de dispo envoyé (annoncé à LOXAM)">${_PB_SVG_MAIL}</span>`
+        : `<span class="pb-annonce pb-annonce-non" title="Parti sans mail de dispo (pas annoncé à LOXAM)">${_PB_SVG_MAIL}</span>`;
+    }
     const peut = this._pbPeutEtape(), code = _otEsc(l.code || '');
     const annonce = this._pbHtmlAnnonce(l);
     let pause = '';
