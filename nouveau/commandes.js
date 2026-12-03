@@ -275,30 +275,55 @@ Object.assign(App, {
       </div>${this._cdeHtmlTrous()}`;
   },
 
-  // N° d'affaire (« 2026-098 ») manquants dans la suite des commandes enregistrées (hors annulées), par année,
-  // entre le plus petit et le plus grand connus — demande de Hugo (26/11) : repérer une commande oubliée.
-  _cdeTrous() {
-    const parAn = new Map();
+  // Suites de n° d'affaire LOXAM (demande de Hugo, 26/11 puis 03/12) : « 2026-098 » (reconditionnement), « 2026-CONTA071 »,
+  // « 2026-EXLM134 », « 2026-SAN045 »… — une suite par année et par préfixe. Pour chaque suite, entre le plus petit et le
+  // plus grand n° connus (commandes enregistrées, hors annulées) : trous (commande oubliée ?), doublons, écritures anormales
+  // (tiret manquant, année future = faute de frappe comptée dans l'année en cours, n° absent).
+  _cdeSuites() {
+    const an0 = String(new Date().getFullYear());
+    const suites = new Map(), vus = new Map(), anomalies = [];
     (S.cde.liste || []).filter(c => c.statut !== 'annulee').forEach(c => {
-      const m = String(c.affaire || '').trim().match(/^(\d{4})-(\d{1,5})$/);
-      if (!m) return;
-      if (!parAn.has(m[1])) parAn.set(m[1], { nums: new Set(), larg: m[2].length });
-      parAn.get(m[1]).nums.add(Number(m[2]));
+      const a = String(c.affaire || '').trim();
+      if (!a) return;
+      // « 2026-CONTA071 » ; tolérés et signalés : « 2026CONTA071 », « 2026CONTA-071 », « 2029-CONTA078 », « 2026-CONTA »
+      const m = a.toUpperCase().match(/^(\d{4})\s*(-?)\s*([A-Z]*)\s*(-?)\s*(\d*)$/);
+      if (!m || !m[5]) { anomalies.push({ texte: a, pourquoi: m ? 'sans numéro' : 'illisible', cde: c.numero }); return; }
+      let an = m[1];
+      const pre = m[3], num = m[5], pourquoi = [];
+      if (!m[2] && m[4] && pre) pourquoi.push('tiret mal placé');
+      else if (!m[2]) pourquoi.push('tiret manquant');
+      else if (m[4]) pourquoi.push('tiret en trop');
+      if (an > an0) { pourquoi.push('année ' + an + ' ?'); an = an0; }
+      if (pourquoi.length) anomalies.push({ texte: a, pourquoi: pourquoi.join(', '), cde: c.numero });
+      const cle = an + '-' + pre;
+      if (!suites.has(cle)) suites.set(cle, { nums: new Set(), larg: num.length });
+      const s = suites.get(cle);
+      s.nums.add(Number(num)); s.larg = Math.max(s.larg, num.length);
+      const canon = cle + String(Number(num)).padStart(s.larg, '0');
+      if (!vus.has(canon)) vus.set(canon, []);
+      vus.get(canon).push(c.numero);
     });
     const trous = [];
-    [...parAn.keys()].sort().forEach(an => {
-      const { nums, larg } = parAn.get(an), l = [...nums].sort((a, b) => a - b);
-      for (let n = l[0] + 1; n < l[l.length - 1]; n++) if (!nums.has(n)) trous.push(an + '-' + String(n).padStart(larg, '0'));
+    [...suites.keys()].sort().forEach(cle => {
+      const { nums, larg } = suites.get(cle), l = [...nums].sort((a, b) => a - b);
+      for (let n = l[0] + 1; n < l[l.length - 1]; n++) if (!nums.has(n)) trous.push(cle + String(n).padStart(larg, '0'));
     });
-    return trous;
+    const doublons = [...vus.entries()].filter(([, l]) => l.length > 1).map(([a, l]) => ({ affaire: a, cdes: l }));
+    return { trous, doublons, anomalies, suites: [...suites.keys()].sort() };
   },
+  _cdeTrous() { return this._cdeSuites().trous; },
 
   _cdeHtmlTrous() {
     if (!S.cde.liste) return '';
-    const t = this._cdeTrous();
-    if (!t.length) return '';
-    const vus = t.slice(0, 30);
-    return `<p class="cd-trous"><b>N° d’affaire manquant${t.length > 1 ? 's' : ''} dans la suite :</b> ${vus.map(x => _otEsc(x)).join(', ')}${t.length > vus.length ? ' … (' + t.length + ' en tout)' : ''}</p>`;
+    const R = this._cdeSuites();
+    if (!R.trous.length && !R.doublons.length && !R.anomalies.length) return '';
+    const liste = (l, f) => l.slice(0, 30).map(f).join(', ') + (l.length > 30 ? ' … (' + l.length + ' en tout)' : '');
+    return `<div class="cd-trous">
+      ${R.trous.length ? `<p><b>N° d’affaire manquant${R.trous.length > 1 ? 's' : ''} :</b> ${liste(R.trous, x => _otEsc(x))}</p>` : ''}
+      ${R.doublons.length ? `<p><b>N° d’affaire en double :</b> ${liste(R.doublons, d => _otEsc(d.affaire) + ' (cdes ' + _otEsc(d.cdes.join(', ')) + ')')}</p>` : ''}
+      ${R.anomalies.length ? `<p><b>N° d’affaire à corriger :</b> ${liste(R.anomalies, a => '« ' + _otEsc(a.texte) + ' » ' + _otEsc(a.pourquoi) + ' (cde ' + _otEsc(a.cde) + ')')}</p>` : ''}
+      <p class="cd-trous-aide">Suites surveillées : ${_otEsc(R.suites.map(s => s.endsWith('-') ? s + 'NNN' : s + '…').join(' · '))}</p>
+    </div>`;
   },
 
   _cdeListeFiltree() {

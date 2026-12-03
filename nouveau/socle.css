@@ -820,6 +820,8 @@ span.pb-ot-sans { cursor: default; }
 .cd-affaire { font-weight: 700; color: var(--sx-bleu); text-decoration: none; font-variant-numeric: tabular-nums; }
 .cd-affaire:hover { text-decoration: underline; }
 .cd-trous { margin: 2px 0 0; font-size: 13px; color: var(--sx-attention); }
+.cd-trous p { margin: 2px 0; }
+.cd-trous .cd-trous-aide { color: var(--sx-gris); font-size: 12px; }
 .cd-dejaebp { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--sx-texte); cursor: pointer; }
 .cd-ligne-bloquee { background: var(--sx-rouge-fond); }
 .cd-ligne-faite td { color: var(--sx-gris); }   /* bon déjà enregistré à l’identique (2026-11-30) */
