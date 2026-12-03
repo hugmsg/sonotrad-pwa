@@ -1193,3 +1193,12 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 /* Annulation d'une fiche : pièces sorties du stock (recond.js, 2026-12-02) */
 .ot-an-stock { display: flex; flex-direction: column; gap: 6px; background: var(--sx-fond); border: 1px solid var(--sx-bord); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
 .ot-an-stock ul { margin: 0; padding-left: 18px; max-height: 180px; overflow: auto; }
+
+/* Prix forcé pour un devis (chiffrage.js, 2026-12-03) */
+.ch-op-prix { background: none; border: 0; padding: 4px 2px; text-align: right; width: 100%; color: inherit; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; position: relative; }
+.ch-op-prix:hover { background: var(--sx-bleu-clair); }
+.ch-op-prix .ch-crayon { font-size: 12px; margin-left: 4px; color: var(--sx-bleu); opacity: 0; }
+.ch-op-prix:hover .ch-crayon, .ch-op-prix:focus .ch-crayon { opacity: 1; }
+.ch-force { color: var(--sx-orange); }
+.ch-case-force { border-color: var(--sx-orange); }
+.ch-case-force[aria-pressed="true"] { background: var(--sx-orange); border-color: var(--sx-orange); }

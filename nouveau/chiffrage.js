@@ -257,7 +257,7 @@ Object.assign(App, {
     if (!m) return this.toast('Matériel introuvable');
     const modele = this._chfModele(m.type);
     C.edit = { id: null, code_planning: m.code, numero_parc: m.numModule || '', type_materiel: m.type || '', modele,
-               agence: m.agence || '', remarque: '', sel: {}, statut: 'brouillon', modifie: false };
+               agence: m.agence || '', remarque: '', sel: {}, prix: {}, statut: 'brouillon', modifie: false };
     this.go('chf-devis');
   },
 
@@ -266,9 +266,13 @@ Object.assign(App, {
     const d = (C.devis || []).find(x => Number(x.id) === Number(id));
     if (!d) return this.toast('Devis introuvable');
     const sel = {};
-    (d.lignes || []).forEach(l => { sel[l.lettre] = { mo: !!l.mo, pc: !!l.pc }; });
+    const prix = {};   // prix forcés pour ce devis (2026-12-03)
+    (d.lignes || []).forEach(l => {
+      sel[l.lettre] = { mo: !!l.mo, pc: !!l.pc };
+      if (l.force_mo || l.force_pc) prix[l.lettre] = { mo: l.force_mo ? Number(l.prix_mo) : null, pc: l.force_pc ? Number(l.prix_piece) : null };
+    });
     C.edit = { id: d.id, code_planning: d.code_planning, numero_parc: d.numero_parc || '', type_materiel: d.type_materiel || '',
-               modele: d.modele, agence: d.agence || '', remarque: d.remarque || '', sel, statut: d.statut, modifie: false };
+               modele: d.modele, agence: d.agence || '', remarque: d.remarque || '', sel, prix, statut: d.statut, modifie: false };
     this.go('chf-devis');
   },
 
@@ -277,13 +281,21 @@ Object.assign(App, {
     return C.edit && C.edit.id ? (C.devis || []).find(x => Number(x.id) === Number(C.edit.id)) || null : null;
   },
 
-  // Calcul aux prix ACTUELS de la grille (le serveur refait le même calcul à l'enregistrement)
+  // Prix appliqués d'une opération : prix forcé pour ce devis (2026-12-03), sinon tarif actuel
+  _chfPrix(e, f) {
+    const x = (e.prix || {})[f.lettre] || {};
+    const gm = Number(f.mo) || 0, gp = Number(f.prix_piece) || 0;
+    const pm = x.mo != null ? Number(x.mo) : gm, pp = x.pc != null ? Number(x.pc) : gp;
+    return { pm, pp, gm, gp, fm: pm !== gm, fp: pp !== gp };
+  },
+
+  // Calcul aux prix appliqués (le serveur refait le même calcul à l'enregistrement)
   _chfCalcul(e) {
     let mo = 0, pc = 0;
     const lignes = [];
     this._chfForfaits(e.modele).forEach(f => {
       const s = e.sel[f.lettre] || {};
-      const pm = Number(f.mo) || 0, pp = Number(f.prix_piece) || 0;
+      const { pm, pp } = this._chfPrix(e, f);
       const m = s.mo && pm > 0 ? pm : 0, p = s.pc && pp > 0 ? pp : 0;
       mo += m; pc += p;
       if (m || p) lignes.push({ lettre: f.lettre, intitule: f.intitule, prix_mo: pm, prix_piece: pp, mo: !!m, pc: !!p, montant: m + p });
@@ -315,11 +327,13 @@ Object.assign(App, {
     const titre = d ? 'Devis ' + _chfNumero(d) : 'Nouveau devis';
     const sous = [quoi + ' ' + (e.numero_parc || '—'), e.code_planning, e.agence].filter(Boolean).join(' · ');
 
-    const btn = (f, k, prix) => {
+    const btn = (f, k) => {
       const on = !!(e.sel[f.lettre] || {})[k];
+      const P = this._chfPrix(e, f), prix = k === 'mo' ? P.pm : P.pp, force = k === 'mo' ? P.fm : P.fp;
       if (admin && !(Number(prix) > 0)) return '<span class="ch-case-vide"></span>';
-      return `<button type="button" class="ch-case" aria-pressed="${on}" ${modif ? '' : 'disabled'} aria-label="${k === 'mo' ? 'Main d’œuvre' : 'Pièces'} ${_otEsc(f.intitule)}"
-        onclick="App.chfCoche('${_otEsc(f.lettre)}','${k}')">${admin ? _chfEuros(prix) : (k === 'mo' ? 'MO' : 'Pièces')}</button>`;
+      return `<button type="button" class="ch-case${force ? ' ch-case-force' : ''}" aria-pressed="${on}" ${modif ? '' : 'disabled'} aria-label="${k === 'mo' ? 'Main d’œuvre' : 'Pièces'} ${_otEsc(f.intitule)}"
+        ${force ? `title="Prix pour ce devis — tarif : ${_otEsc(_chfEuros(k === 'mo' ? P.gm : P.gp))}"` : ''}
+        onclick="App.chfCoche('${_otEsc(f.lettre)}','${k}')">${admin ? (force ? '✎ ' : '') + _chfEuros(prix) : (k === 'mo' ? 'MO' : 'Pièces')}</button>`;
     };
 
     const suivant = d && !e.modifie ? this._chfSuivant() : null;
@@ -355,11 +369,15 @@ Object.assign(App, {
             <div class="ch-op ch-op-hd"><span>Opération</span><span>Main d’œuvre</span><span>Pièces</span>${admin ? '<span>Ligne</span>' : ''}</div>
             ${forfaits.map(f => {
               const s = e.sel[f.lettre] || {};
-              const montant = (s.mo ? Number(f.mo) || 0 : 0) + (s.pc ? Number(f.prix_piece) || 0 : 0);
+              const P = this._chfPrix(e, f);
+              const montant = (s.mo ? P.pm : 0) + (s.pc ? P.pp : 0);
               return `<div class="ch-op${s.mo || s.pc ? '' : ' ch-op-off'}">
                 <button type="button" class="ch-op-nom" ${modif ? '' : 'disabled'} onclick="App.chfCocheNom('${_otEsc(f.lettre)}')" title="Cocher / décocher MO et pièces ensemble">${_otEsc(f.intitule)}</button>
-                ${btn(f, 'mo', f.mo)}${btn(f, 'pc', f.prix_piece)}
-                ${admin ? `<span class="ch-op-montant">${montant ? _chfEuros(montant) : '—'}</span>` : ''}
+                ${btn(f, 'mo')}${btn(f, 'pc')}
+                ${admin ? (modif
+                  ? `<button type="button" class="ch-op-montant ch-op-prix${P.fm || P.fp ? ' ch-force' : ''}" ondblclick="App.chfPrixLigne('${_otEsc(f.lettre)}')" onclick="if(event.detail===0)App.chfPrixLigne('${_otEsc(f.lettre)}')"
+                      title="Double-clic : changer le prix pour ce devis seulement (les Tarifs ne changent pas)">${montant ? _chfEuros(montant) : '—'}<span class="ch-crayon" aria-hidden="true">✎</span></button>`
+                  : `<span class="ch-op-montant${P.fm || P.fp ? ' ch-force' : ''}">${montant ? _chfEuros(montant) : '—'}</span>`) : ''}
               </div>`;
             }).join('')}
           </div>
@@ -432,9 +450,10 @@ Object.assign(App, {
     const f = this._chfForfaits(e.modele).find(x => x.lettre === lettre);
     const s = e.sel[lettre] || {};
     const on = !(s.mo || s.pc);
+    const P = f ? this._chfPrix(e, f) : { pm: 0, pp: 0 };
     // Non-admins : prix inconnus → les deux cases ; le serveur ignore une case sans prix
     const admin = this._otAdmin();
-    e.sel[lettre] = { mo: on && (!admin || Number(f?.mo) > 0), pc: on && (!admin || Number(f?.prix_piece) > 0) };
+    e.sel[lettre] = { mo: on && (!admin || P.pm > 0), pc: on && (!admin || P.pp > 0) };
     e.modifie = true;
     this._chfRendreDevis();
   },
@@ -444,11 +463,67 @@ Object.assign(App, {
     const admin = this._otAdmin();
     e.sel = {};
     if (mode !== 'rien') this._chfForfaits(e.modele).forEach(f => {
-      e.sel[f.lettre] = { mo: !admin || Number(f.mo) > 0, pc: mode === 'tout' && (!admin || Number(f.prix_piece) > 0) };
+      const P = this._chfPrix(e, f);
+      e.sel[f.lettre] = { mo: !admin || P.pm > 0, pc: mode === 'tout' && (!admin || P.pp > 0) };
     });
     e.modifie = true;
     this._chfRendreDevis();
   },
+  // Prix d'une opération POUR CE DEVIS SEULEMENT (2026-12-03, demande de Hugo) : double-clic sur le montant de la ligne
+  async chfPrixLigne(lettre) {
+    const e = this._chfEtat().edit;
+    if (!e || !this._chfModifiable(e) || !this._otAdmin()) return;
+    const f = this._chfForfaits(e.modele).find(x => x.lettre === lettre);
+    if (!f) return;
+    const P = this._chfPrix(e, f);
+    const nb = v => String(v).replace('.', ',');
+    const res = await new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre pb-fenetre" role="dialog" aria-modal="true" aria-labelledby="ch-px-titre">
+        <h3 id="ch-px-titre">${_otEsc(f.intitule)}</h3>
+        <p class="sx-aide">Prix pour <b>ce devis seulement</b> : les Tarifs ne changent pas.</p>
+        <label class="cd-champ"><span>Main d’œuvre (€ HT) <span class="sx-aide">— tarif ${_otEsc(_chfEuros(P.gm))}</span></span>
+          <input class="sx-champ" id="ch-px-mo" inputmode="decimal" value="${_otEsc(nb(P.pm))}"></label>
+        <label class="cd-champ"><span>Pièces (€ HT) <span class="sx-aide">— tarif ${_otEsc(_chfEuros(P.gp))}</span></span>
+          <input class="sx-champ" id="ch-px-pc" inputmode="decimal" value="${_otEsc(nb(P.pp))}"></label>
+        <div class="sx-fenetre-boutons">
+          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
+          ${P.fm || P.fp ? '<button type="button" class="sx-btn sx-btn-discret" data-r="tarif">Remettre le tarif</button>' : ''}
+          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Appliquer</button>
+        </div></div>`;
+      const fin = v => { voile.remove(); resolve(v); };
+      const lire = id => { const v = parseFloat(String(voile.querySelector(id).value).replace(/\s/g, '').replace(',', '.')); return isNaN(v) || v < 0 ? null : Math.round(v * 100) / 100; };
+      voile.addEventListener('click', ev => {
+        if (ev.target === voile) return fin(null);
+        const b = ev.target.closest('[data-r]');
+        if (!b) return;
+        if (b.dataset.r === '0') return fin(null);
+        if (b.dataset.r === 'tarif') return fin({ tarif: true });
+        const mo = lire('#ch-px-mo'), pc = lire('#ch-px-pc');
+        if (mo === null || pc === null) return this.toast('Montant illisible', 2500);
+        fin({ mo, pc });
+      });
+      voile.addEventListener('keydown', ev => { if (ev.key === 'Enter') voile.querySelector('[data-r="1"]').click(); if (ev.key === 'Escape') fin(null); });
+      document.body.appendChild(voile);
+      const champ = voile.querySelector(P.gp > 0 || P.pp > 0 ? '#ch-px-pc' : '#ch-px-mo');
+      champ.focus(); champ.select();
+    });
+    if (!res) return;
+    e.prix = e.prix || {};
+    if (res.tarif) delete e.prix[lettre];
+    else {
+      const x = { mo: res.mo !== P.gm ? res.mo : null, pc: res.pc !== P.gp ? res.pc : null };
+      if (x.mo == null && x.pc == null) delete e.prix[lettre]; else e.prix[lettre] = x;
+      // Un prix donné à une case jusque-là sans prix : elle est cochée
+      const s = e.sel[lettre] = Object.assign({ mo: false, pc: false }, e.sel[lettre]);
+      if (x.mo != null && res.mo > 0 && P.gm === 0) s.mo = true;
+      if (x.pc != null && res.pc > 0 && P.gp === 0) s.pc = true;
+    }
+    e.modifie = true;
+    this._chfRendreDevis();
+  },
+
   chfRemarque(v) {
     const e = this._chfEtat().edit;
     if (!e) return;
@@ -480,7 +555,10 @@ Object.assign(App, {
     const e = C.edit;
     if (!e || !this._chfModifiable(e)) return;
     const admin = this._otAdmin();
-    const sel = Object.entries(e.sel).filter(([, s]) => s.mo || s.pc).map(([lettre, s]) => ({ lettre, mo: !!s.mo, pc: !!s.pc }));
+    const sel = Object.entries(e.sel).filter(([, s]) => s.mo || s.pc).map(([lettre, s]) => {
+      const x = (e.prix || {})[lettre] || {};
+      return Object.assign({ lettre, mo: !!s.mo, pc: !!s.pc }, x.mo != null ? { prix_mo: Number(x.mo) } : {}, x.pc != null ? { prix_piece: Number(x.pc) } : {});
+    });
     if (!sel.length) return this.toast('Aucune opération cochée');
     const d0 = this._chfDevisCourant();
     const b = document.getElementById('ch-enr');
