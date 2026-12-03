@@ -1067,12 +1067,16 @@ Object.assign(App, {
     };
     const t = textes[statut];
     // Module encore LIBRE au Planning (2026-11-19) : les documents prennent l'agence du Planning à la validation
+    // 2026-12-02 : Planning chargé au besoin (fiche ouverte depuis le Chiffrage…) ; hors Planning (établi), agence de la fiche
     if (statut === 'validee') {
       const code = String(f.code_planning || '').toUpperCase();
+      if (!S.depsLoaded && !S.depsLoading && this._pbChargerProduction) { try { await this._pbChargerProduction(); } catch (e) { /* contrôle seulement */ } }
       const m = [...(S.deps || []), ...(S.ot.modules || [])].find(x => String(x.code || '').toUpperCase() === code);
-      if (m && !m.ag) {
+      const sansAgence = m ? !m.ag : !String(f.agence || '').trim();
+      if (sansAgence) {
         t[0] = 'Module sans agence';
-        t[1] = `Au Planning, ${f.code_planning} n'a pas encore d'agence (LIBRE) : l'OT sera validé SANS agence — documents et dossier sans destination. ` + t[1];
+        t[1] = (m ? `Au Planning, ${f.code_planning} n'a pas encore d'agence (LIBRE)` : `${f.code_planning} n'est pas au Planning et sa fiche n'a pas d'agence`)
+          + ` : l'OT sera validé SANS agence — documents et dossier sans destination. ` + t[1];
         t[2] = 'Valider sans agence';
       }
     }
