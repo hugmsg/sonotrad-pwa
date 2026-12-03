@@ -22,8 +22,9 @@ const CDE_LIB = {
 };
 
 // En-tête du fichier d'import EBP : à l'identique du fichier v6 du lecteur (paramétré dans EBP, ordre des colonnes compris).
+// 2026-12-03 : « Réf. Module » (le v6 avait « Réf, Module », qu'EBP ne reconnaissait pas à l'import).
 const CDE_EBP_ENTETE = ['Code Interne', 'Code article', 'Vérif Prix', 'N° Commande', 'Date Commande', 'Quantité', 'Total HT',
-  'N° Affaire', 'Réf, Module', 'Destination', 'A facturer', 'Client', 'Adresse Livraison'];
+  'N° Affaire', 'Réf. Module', 'Destination', 'A facturer', 'Client', 'Adresse Livraison'];
 const CDE_EBP_ARTICLE = 'RECOND';
 const CDE_EBP_A_FACTURER = '0101';
 
@@ -120,6 +121,11 @@ function _cdeAnalyser(texte) {
 function _cdeEbpTexte(s) {
   return String(s == null ? '' : s).replace(/[;\r\n]+/g, ' ').replace(/,/g, '').replace(/\./g, ',').replace(/\s+/g, ' ').trim();
 }
+// Code agence pour EBP (colonnes K « A facturer » et L « Client ») : toujours 4 chiffres (101 → 0101), 2026-12-03
+function _cdeEbpAgence(v) {
+  const s = _cdeEbpTexte(v);
+  return /^\d{1,4}$/.test(s) ? s.padStart(4, '0') : s;
+}
 function _cdeEbpDate(iso) {
   const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
   return m ? m[3] + '/' + m[2] + '/' + m[1].slice(2) : '';
@@ -130,7 +136,7 @@ function _cdeEbpLignes(commandes) {
     _cdeEbpTexte(c.code_planning), CDE_EBP_ARTICLE, _cdeEbpTexte(c.verif_prix), _cdeEbpTexte(c.numero),
     _cdeEbpDate(c.date_commande), c.quantite == null ? '' : Math.round(Number(c.quantite)),
     c.total_ht == null ? '' : Number(c.total_ht), _cdeEbpTexte(c.affaire), _cdeEbpTexte(c.ref_module),
-    _cdeEbpTexte(c.destination), CDE_EBP_A_FACTURER, _cdeEbpTexte(c.client), _cdeEbpTexte(c.adresse)]);
+    _cdeEbpTexte(c.destination), _cdeEbpAgence(CDE_EBP_A_FACTURER), _cdeEbpAgence(c.client), _cdeEbpTexte(c.adresse)]);
 }
 const _CDE_CP1252 = { 0x20AC: 0x80, 0x201A: 0x82, 0x0192: 0x83, 0x201E: 0x84, 0x2026: 0x85, 0x2020: 0x86, 0x2021: 0x87,
   0x02C6: 0x88, 0x2030: 0x89, 0x0160: 0x8A, 0x2039: 0x8B, 0x0152: 0x8C, 0x017D: 0x8E, 0x2018: 0x91, 0x2019: 0x92,
@@ -869,7 +875,7 @@ Object.assign(App, {
   // Même contenu que le CSV, colonnes au même format que le .xlsx v6 (n° de commande, réf. module, à facturer en texte).
   _cdeEbpXlsx(commandes) {
     const ws = XLSX.utils.aoa_to_sheet([CDE_EBP_ENTETE].concat(_cdeEbpLignes(commandes)));
-    const texte = [3, 8, 10];
+    const texte = [3, 8, 10, 11];   // N° commande, réf. module, A facturer, Client : texte (zéros de tête gardés)
     for (let r = 1; r <= commandes.length; r++) texte.forEach(c => {
       const ref = XLSX.utils.encode_cell({ r, c });
       if (ws[ref]) { ws[ref].t = 's'; ws[ref].z = '@'; }
