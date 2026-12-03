@@ -364,7 +364,7 @@ Object.assign(App, {
           <td class="cd-num">${_cdeEuros(c.total_ht)}</td>
           <td>${this._cdeHtmlVerif(c.verif_prix)}${c.ot_numero ? `<div class="sx-aide">${/^DEV-/.test(c.ot_numero) ? 'Devis' : 'OT'} ${_otEsc(c.ot_numero)}</div>` : ''}</td>
           <td>${annulee ? `<span class="sx-aide" title="${_otEsc(c.motif_annulation || '')}">annulée</span>` : c.ebp_le ? `<span class="sx-aide">exportée le ${new Date(c.ebp_le).toLocaleDateString('fr-FR')}</span>` : '<span class="cd-aexporter">à exporter</span>'}</td>
-          <td class="cd-fin">${pdf}${annulee ? '' : ` <button type="button" class="cd-lien" onclick="App.cdeAnnuler(${Number(c.id)})">Annuler…</button>`}</td>
+          <td class="cd-fin">${pdf}${annulee ? '' : ` <button type="button" class="cd-lien" onclick="App.cdeModifier(${Number(c.id)})">Modifier…</button> <button type="button" class="cd-lien" onclick="App.cdeAnnuler(${Number(c.id)})">Annuler…</button>`}</td>
         </tr>`;
       }).join('')}</tbody></table></div>`;
   },
@@ -813,6 +813,48 @@ Object.assign(App, {
       + (echecs ? ' — ' + echecs + ' en échec (voir la liste)' : '') + (notes.length ? ' — ' + notes.join(' ; ') : ''), notes.length || echecs ? 12000 : 4000);
     if (!imp.items.length) { S.cde.imp = null; S.cde.filtre = 'aexporter'; }
     await this._cdeCharger(true);
+    this._cdeRendre();
+  },
+
+  // Correction d'une commande enregistrée (2026-12-03) : n° d'affaire, dates, agence — sans annuler ni réimporter
+  async cdeModifier(id) {
+    const c = (S.cde.liste || []).find(x => x.id === id);
+    if (!c) return;
+    const val = await new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre pb-fenetre" role="dialog" aria-modal="true" aria-labelledby="cd-mo-titre">
+        <h3 id="cd-mo-titre">Modifier la commande ${_otEsc(c.numero)}</h3>
+        <p class="sx-aide">${_otEsc([c.code_planning, c.ref_module, _cdeEuros(c.total_ht)].filter(Boolean).join(' · '))}
+          ${c.pdf && c.pdf.url ? ` · <a href="${_otEsc(c.pdf.url)}" target="_blank" rel="noopener">voir le PDF</a>` : ''}</p>
+        <label class="cd-champ"><span>N° d’affaire</span><input class="sx-champ" id="cd-mo-aff" value="${_otEsc(c.affaire || '')}" placeholder="2026-098 ou 2026-CONTA071"></label>
+        <label class="cd-champ"><span>Date de commande</span><input class="sx-champ" type="date" id="cd-mo-dc" value="${_otEsc(c.date_commande || '')}"></label>
+        <label class="cd-champ"><span>Date souhaitée de livraison</span><input class="sx-champ" type="date" id="cd-mo-ds" value="${_otEsc(c.date_souhaitee || '')}"></label>
+        <label class="cd-champ"><span>Agence (4 chiffres)</span><input class="sx-champ" id="cd-mo-cl" inputmode="numeric" maxlength="4" value="${_otEsc(c.client || '')}"></label>
+        ${c.ebp_le ? `<div class="sx-bandeau sx-bandeau-attention">Déjà exportée dans EBP le ${_otEsc(new Date(c.ebp_le).toLocaleDateString('fr-FR'))} : corrigez aussi la facture dans EBP.</div>` : ''}
+        <span class="sx-aide">N° de commande, module et montant ne se modifient pas ici : en cas d’erreur, annuler puis réimporter.</span>
+        <div class="sx-fenetre-boutons">
+          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Retour</button>
+          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Enregistrer</button>
+        </div></div>`;
+      const fin = v => { voile.remove(); resolve(v); };
+      voile.addEventListener('click', e => {
+        if (e.target === voile) return fin(null);
+        const r = e.target.closest('[data-r]');
+        if (!r) return;
+        if (r.dataset.r === '0') return fin(null);
+        const q = s => voile.querySelector(s).value.trim();
+        fin({ affaire: q('#cd-mo-aff').toUpperCase().replace(/\s+/g, ''), date_commande: q('#cd-mo-dc'), date_souhaitee: q('#cd-mo-ds'), client: q('#cd-mo-cl') });
+      });
+      document.body.appendChild(voile);
+      voile.querySelector('#cd-mo-aff').focus();
+    });
+    if (!val) return;
+    try {
+      const r = await this._otPost({ action: 'cde_modifier', id: c.id, commande: val }, 60000);
+      Object.assign(c, r.commande || {});
+      this.toast('✓ Commande ' + c.numero + ' modifiée' + (c.ebp_le ? ' — pensez à EBP' : ''), 4000);
+    } catch (e) { this.toast('Modification impossible : ' + e.message, 6000); }
     this._cdeRendre();
   },
 
