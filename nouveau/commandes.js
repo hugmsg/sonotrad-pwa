@@ -75,9 +75,10 @@ function _cdeNombre(s) {
 }
 
 function _cdeDate(s) {          // jj/mm/aa → AAAA-MM-JJ
-  const m = String(s || '').match(/(\d{2})\/(\d{2})\/(\d{2,4})/);
+  // Jour / mois sur 1 ou 2 chiffres (2026-12-03 : LOXAM imprime « 3/12/26 » → 75 commandes sans date)
+  const m = String(s || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
   if (!m) return '';
-  return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2] + '-' + m[1];
+  return (m[3].length === 2 ? '20' + m[3] : m[3]) + '-' + m[2].padStart(2, '0') + '-' + m[1].padStart(2, '0');
 }
 
 // Champs d'un bon de commande LOXAM. Un champ introuvable reste vide et figure dans « manquants ».
@@ -88,7 +89,7 @@ function _cdeAnalyser(texte) {
   const idx = re => lignes.findIndex(l => re.test(l));
   const d = {};
   d.numero = _cdeDedouble(g(/\bNo\s*[:.]?\s*([0-9][0-9 ]{4,})/i));
-  d.date_commande = _cdeDate(g(/Date\s+Commande\s*:?\s*(\d{2}\/\d{2}\/\d{2,4})/i));
+  d.date_commande = _cdeDate(g(/Date\s+Commande\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i));
   // Nombres : chiffres, points, virgules et espaces d'une même ligne (jamais un retour à la ligne)
   const art = t.match(/^[ \t]*(\d+(?:[.,]\d+)?)[ \t]+(.+?)[ \t]+([\d., \u00a0]+[.,]\d{2})[ \t]+([\d., \u00a0]+[.,]\d{2})[ \t]*$/m);
   const qte = art ? art[1] : g(/^[ \t]*(\d+[.,]00)[ \t]*$/m);       // OCR : « 1.00 » seul sur sa ligne
@@ -109,7 +110,7 @@ function _cdeAnalyser(texte) {
   const ie = idx(/^Exp[ée]dier\s+l.article/i), id = idx(/^Date\s+souhait/i);
   d.adresse = ie >= 0 && id > ie
     ? lignes.slice(ie + 1, id).filter(l => l !== '.').map(l => l.replace(/\s+/g, ' ').trim()).join(' | ') : '';
-  d.date_souhaitee = _cdeDate(g(/Date\s+souhait[ée]e\s+de\s+livraison\s*:?\s*(\d{2}\/\d{2}\/\d{2,4})/i));
+  d.date_souhaitee = _cdeDate(g(/Date\s+souhait[ée]e\s+de\s+livraison\s*:?\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i));
   // Même mise en page pour les ordres d'expédition : seul le fournisseur les distingue (MESNAGER TRANSPORTS)
   d.expedition = /MESNAGER\s+TRANSPORTS|Fourn\s*:?\s*130519023/i.test(t);
   return d;
