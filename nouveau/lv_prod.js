@@ -61,10 +61,11 @@ Object.assign(App, {
   async prodSelCreerLv() {
     if (!this._lvpPeut()) { this.toast('⛔ Accès LV non autorisé'); return; }
     const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
-    const ok = lignes.filter(l => !l.parti && !l.d.lv);
+    // De côté = pas annoncé à LOXAM : pas de LV tant que ⏸ n'est pas retiré (2026-12-02, règle de Hugo)
+    const ok = lignes.filter(l => !l.parti && !l.d.lv && !l.deCote);
     const raisons = {};
     lignes.filter(l => !ok.includes(l)).forEach(l => {
-      const r = l.parti ? 'déjà parti' : 'déjà sur la LV ' + l.d.lv;
+      const r = l.parti ? 'déjà parti' : l.d.lv ? 'déjà sur la LV ' + l.d.lv : 'de côté (retirer ⏸ d’abord)';
       raisons[r] = (raisons[r] || 0) + 1;
     });
     const ecartes = Object.entries(raisons).map(([r, n]) => n + ' ' + r).join(', ');
@@ -75,8 +76,10 @@ Object.assign(App, {
     const alertes = [];
     if (agences.length > 1) alertes.push(`Destinations différentes (agences ${agences.join(', ')}) : une LV est normalement faite par destination.`);
     if (libres.length) alertes.push(`Sans destination : ${libres.join(', ')}.`);
-    if (ecartes) alertes.push(`Laissés de côté : ${ecartes}.`);
-    if (alertes.length && !(await this._otConfirmer({ titre: 'Créer la LV', ok: 'Continuer', annuler: 'Revenir',
+    if (ecartes) alertes.push(`Écartés : ${ecartes}.`);
+    const nonAnnonces = ok.filter(l => !(l.d.status && l.d.status.mail)).map(l => l.code);
+    if (nonAnnonces.length) alertes.push(`Pas annoncé${nonAnnonces.length > 1 ? 's' : ''} dispo à LOXAM (mail de dispo non envoyé) : ${nonAnnonces.join(', ')} — normalement pas d’expédition avant l’annonce.`);
+    if (alertes.length && !(await this._otConfirmer({ titre: 'Créer la LV', ok: nonAnnonces.length ? 'Continuer quand même' : 'Continuer', annuler: 'Revenir',
         texte: alertes.join(' ') + ` La LV portera ${ok.length} module${ok.length > 1 ? 's' : ''} : ${ok.map(l => l.code).join(', ')}.` }))) return;
 
     const deps = ok.map(l => l.d);
@@ -416,9 +419,10 @@ Object.assign(App, {
   async prodSelParti() {
     if (!this._pbPeutEtape()) return;
     const toutes = this._pbLignes();
-    const choisis = toutes.filter(l => S.pb.sel.has(l.code) && !l.parti);
+    const deCote = toutes.filter(l => S.pb.sel.has(l.code) && !l.parti && l.deCote).map(l => l.code);
+    const choisis = toutes.filter(l => S.pb.sel.has(l.code) && !l.parti && !l.deCote);
     const dejaPartis = toutes.filter(l => S.pb.sel.has(l.code) && l.parti).length;
-    if (!choisis.length) { this.toast('Aucun module à marquer parti : ils sont déjà partis', 5000); return; }
+    if (!choisis.length) { this.toast(deCote.length ? 'De côté (pas annoncé) : retirer ⏸ avant de le marquer parti — ' + deCote.join(', ') : 'Aucun module à marquer parti : ils sont déjà partis', 6000); return; }
     const lvs = new Set(choisis.map(l => this._lvpNum(l.d.lv)).filter(Boolean));
     const freres = toutes.filter(l => !l.parti && l.d.lv && lvs.has(this._lvpNum(l.d.lv)) && !choisis.includes(l));
     const tous = [...choisis, ...freres];
@@ -430,6 +434,8 @@ Object.assign(App, {
       lvs.size ? `LV concernée${lvs.size > 1 ? 's' : ''} : ${[...lvs].join(', ')} (portail transporteur mis à jour).` : '',
       sansLv.length ? `Sans LV : ${sansLv.join(', ')}.` : '',
       dejaPartis ? `${dejaPartis} déjà parti${dejaPartis > 1 ? 's' : ''}, ignoré${dejaPartis > 1 ? 's' : ''}.` : '',
+      deCote.length ? `De côté, écarté${deCote.length > 1 ? 's' : ''} (retirer ⏸ d’abord) : ${deCote.join(', ')}.` : '',
+      (na => na.length ? `Pas annoncé${na.length > 1 ? 's' : ''} dispo à LOXAM (mail de dispo non envoyé) : ${na.join(', ')}.` : '')(tous.filter(l => !(l.d.status && l.d.status.mail)).map(l => l.code)),
     ].filter(Boolean).join(' ');
     if (!(await this._otConfirmer({ titre: 'Marquer parti', texte, ok: n > 1 ? 'Marquer partis' : 'Marquer parti', annuler: 'Revenir' }))) return;
     this.toast('⏳ Mise à jour du Planning…', 60000);

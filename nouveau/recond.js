@@ -1810,6 +1810,11 @@ Object.assign(App, {
     catch (e) { this.toast('Aperçu impossible : ' + e.message, 6000); remettre(); return; }
     remettre();
     const n = (ap.ids || []).length;
+    // Modules « de côté » au Planning (pas annoncés à LOXAM) : signalés dans l'aperçu (2026-12-02, demande de Hugo)
+    if (!S.depsLoaded && !S.depsLoading && this._pbChargerProduction) { try { await this._pbChargerProduction(); } catch (e) { /* signalement seulement */ } }
+    const planning = [...(S.deps || []), ...((S.ot && S.ot.modules) || []).filter(m => !m.parti)];
+    const deCote = (ap.codes || []).map((c, k) => ({ c, m: planning.find(x => String(x.code || '').toUpperCase() === c), lib: (ap.modules || [])[k] || c }))
+      .filter(x => x.m && x.m.status && x.m.status.deCote).map(x => x.lib);
     const envoyer = await new Promise(resolve => {
       const voile = document.createElement('div');
       voile.className = 'sx-voile';
@@ -1826,6 +1831,7 @@ Object.assign(App, {
           Envoyé au nom de <b>${_otEsc(ap.expediteur || '')}</b>${ap.reponse ? ' · réponses à ' + _otEsc(ap.reponse) : ' · réponses au compte SONOTRAD'} (signature : Réglages › Ma signature).</span>
         <iframe class="pb-md-cadre" sandbox="" title="Aperçu du mail"></iframe>
         ${note ? `<p class="sx-aide" style="color:var(--sx-attention);">${_otEsc(note)}</p>` : ''}
+        ${deCote.length ? `<div class="sx-bandeau sx-bandeau-attention">⏸ <b>De côté au Planning</b> (pas annoncé${deCote.length > 1 ? 's' : ''} dispo à LOXAM) : ${_otEsc(deCote.join(' ; '))}. Son OT part quand même dans ce mail ; pour l’en retirer, annulez et envoyez depuis Production en sélectionnant les modules voulus.</div>` : ''}
         ${(ap.sans_documents || []).length ? `<p class="sx-aide" style="color:var(--sx-attention);">Pas dans ce mail (sans documents) : ${_otEsc(ap.sans_documents.join(', '))}</p>` : ''}
         <p class="sx-aide">Le mail part tout de suite depuis le compte Google de SONOTRAD, puis ${n > 1 ? 'les ' + n + ' fiches passent' : 'la fiche passe'} « Envoyée ».</p>
         <div class="sx-fenetre-boutons">

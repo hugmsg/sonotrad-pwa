@@ -382,6 +382,9 @@ Object.assign(App, {
       const nom = m.d.code + ' (' + mo.ref + ')';
       if (m.parti) attention(nom + ' : déjà parti');
       else if (!(m.d.status && m.d.status.termine)) info(nom + ' : pas encore terminé (' + this._expEtapeTexte(m) + ')');
+      // Un module se commande à l'expédition une fois annoncé dispo (2026-12-02, règle de Hugo)
+      if (!m.parti && m.d.status && m.d.status.deCote) attention(nom + ' : DE CÔTÉ au Planning (pas annoncé à LOXAM)');
+      else if (!m.parti && m.d.status && !m.d.status.mail) attention(nom + ' : pas annoncé dispo (mail de dispo non envoyé)');
       const ag = m.d.ag || ((m.d.chantier || '').match(/^(\d{3,6})/) || [])[1] || '';
       if (d.agence && ag && _cdeAgence(ag) !== _cdeAgence(d.agence)) attention(nom + ' : agence ' + ag + ' au Planning, ' + d.agence + ' sur l’ordre');
       if (m.d.commande && String(m.d.commande).trim() !== d.numero) attention(nom + ' : le Planning a déjà la commande ' + m.d.commande + ' (elle ne sera pas remplacée)');
