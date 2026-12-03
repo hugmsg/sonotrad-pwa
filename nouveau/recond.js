@@ -1071,13 +1071,31 @@ Object.assign(App, {
     if (statut === 'validee') {
       const code = String(f.code_planning || '').toUpperCase();
       if (!S.depsLoaded && !S.depsLoading && this._pbChargerProduction) { try { await this._pbChargerProduction(); } catch (e) { /* contrôle seulement */ } }
+      if (!S.archiveLoaded && this._pbChargerArchive) { try { await this._pbChargerArchive(); } catch (e) { /* contrôle seulement */ } }
       const m = [...(S.deps || []), ...(S.ot.modules || [])].find(x => String(x.code || '').toUpperCase() === code);
-      const sansAgence = m ? !m.ag : !String(f.agence || '').trim();
+      const parti = m && m.parti ? m : !m ? (S.archive || []).find(x => String(x.code || '').toUpperCase() === code) : null;
+      // Règle de Hugo (2026-12-02) : pas d'OT validé sans annonce dispo (mail de dispo, case P), a fortiori de côté (S).
+      // Le serveur refuse aussi (masterfile, ot_statut) ; un module déjà parti sans annonce : confirmation seulement.
+      const s = (m && m.status) || {};
+      if (m && !m.parti && (s.deCote || !s.mail)) {
+        const aller = await this._otConfirmer({ titre: s.deCote ? 'Module de côté' : 'Module pas annoncé dispo',
+          texte: s.deCote
+            ? `${f.code_planning} est de côté au Planning : l'OT ne peut pas être validé. Retirez ⏸ et envoyez le mail de dispo dans Production, puis revenez valider.`
+            : `${f.code_planning} n'a pas été annoncé dispo à LOXAM (mail de dispo) : l'OT ne peut pas être validé. Envoyez d'abord le mail de dispo dans Production (filtre « à annoncer »), puis revenez valider.`,
+          ok: 'Ouvrir Production', annuler: 'Fermer' });
+        if (aller) { S.ot.retourFiche = null; S.ot.fiche = null; this.prodOuvrir(); }
+        return;
+      }
+      if (parti && !(parti.status && parti.status.mail)) {
+        t[1] = `${f.code_planning} est parti sans avoir été annoncé dispo (mail de dispo non coché au Planning). ` + t[1];
+        t[2] = 'Valider quand même';
+      }
+      const sansAgence = (m || parti) ? !(m || parti).ag : !String(f.agence || '').trim();
       if (sansAgence) {
         t[0] = 'Module sans agence';
-        t[1] = (m ? `Au Planning, ${f.code_planning} n'a pas encore d'agence (LIBRE)` : `${f.code_planning} n'est pas au Planning et sa fiche n'a pas d'agence`)
+        t[1] = (m || parti ? `Au Planning, ${f.code_planning} n'a pas d'agence (LIBRE)` : `${f.code_planning} n'est pas au Planning et sa fiche n'a pas d'agence`)
           + ` : l'OT sera validé SANS agence — documents et dossier sans destination. ` + t[1];
-        t[2] = 'Valider sans agence';
+        t[2] = 'Valider l’OT sans agence';
       }
     }
     if (t && !(await this._otConfirmer({ titre: t[0], texte: t[1], ok: t[2] }))) return;
