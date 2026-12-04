@@ -526,11 +526,11 @@
             <div class="activity-name">Chiffrage</div>
             <div class="activity-desc">Devis établis · À chiffrer</div>
           </div>
-          <!-- Commandes LOXAM (centre de tri des commandes reçues) : admins -->
+          <!-- Commandes LOXAM (écran unique, 2026-12-04) : admins + activité LOXAM (expéditions seulement) -->
           <div class="activity-card" id="lxmenu-cmd-card" data-ready="true" onclick="App.cmdOuvrir()" style="display:none;grid-column:1/-1;">
             <div class="activity-icon">📥</div>
             <div class="activity-name">Commandes</div>
-            <div class="activity-desc">Reçues · Reconditionnement · Expéditions</div>
+            <div class="activity-desc">À trier · En cours · À revoir · Terminées</div>
           </div>
         </div>
       </div>
@@ -1848,6 +1848,7 @@
 <script src="lv_prod.js"></script>
 <script src="stock_socle.js"></script>
 <script src="chiffrage.js"></script>
+<script src="cmd_hub.js"></script>
 
 <!-- ── MODAL : SAISIE RAPIDE ──────────────────────────────────────────── -->
 <div id="saisie-modal" class="pose-overlay" style="display:none;" onclick="if(event.target===this)App.closeSaisieModal()">

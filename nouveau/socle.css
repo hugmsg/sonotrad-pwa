@@ -1162,6 +1162,17 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 .cmd-type-EXP    { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
 .cmd-type-ENLEV  { background: var(--sx-orange-fond); color: var(--sx-orange); }
 .cmd-type-AUTRE  { background: #EEF2F5; color: var(--sx-gris); }
+/* LOXAM › Commandes, écran unique (2026-12-04) : type de commande, étape suivante, onglet « À revoir » */
+.cmd-genre-recond { background: var(--sx-vert-fond); color: var(--sx-vert); }
+.cmd-genre-etabli { background: var(--sx-orange-fond); color: var(--sx-orange); }
+.cmd-genre-exp    { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
+.cmd-reste { font-weight: 700; color: var(--sx-bleu-fonce); }
+.cmd-etat .ch-acts { margin-top: 4px; }
+.cmd-etat .cd-al-attention { margin-top: 2px; }
+.cmd-onglets { display: flex; gap: 6px; }
+.cmd-onglet-revoir b { background: var(--sx-orange-fond); color: var(--sx-orange); border-radius: 999px; padding: 0 6px; }
+.cmd-aide { margin: 0 0 8px; }
+.cmd-bascule { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 
 /* Fiche OT établi (etabli.js, 2026-12-02) */
 .et-devis { display: flex; flex-direction: column; gap: 2px; font-size: 14px; }

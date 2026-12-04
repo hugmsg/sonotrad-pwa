@@ -4,7 +4,7 @@
 //             Network-first pour les appels API AppScript
 // ═══════════════════════════════════════════════════════════════════════════
 
-const CACHE_NAME  = 'sonotrad-nouveau-v133';
+const CACHE_NAME  = 'sonotrad-nouveau-v134';
 const ASSETS = [
   './',
   './index.html',
@@ -28,6 +28,7 @@ const ASSETS = [
   './lv_prod.js',
   './stock_socle.js',
   './chiffrage.js',
+  './cmd_hub.js',
   './chiffrage_ressources.js',
   './style.css',
   './socle.css',
