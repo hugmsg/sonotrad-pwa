@@ -1633,7 +1633,7 @@ Object.assign(App, {
         <h3 id="pb-md-titre">Mail de dispo</h3>
         <p class="sx-aide">Choisissez les modules ; l’aperçu du mail s’affiche avant l’envoi.<br>
           <b>À</b> nathalie.jadeau@loxam.fr · <b>Cc</b> N. Mesnager, A. Lavello, N. Siblas, S. Dugué · <b>Cci</b> Hugo, Benjamin<br>
-          <b>Objet</b> Module dispo - ${new Date().toLocaleDateString('fr-FR')}${ignores ? ' · ' + ignores + ' module' + (ignores > 1 ? 's' : '') + ' ignoré' + (ignores > 1 ? 's' : '') + ' (partis ou de côté)' : ''}</p>
+          <b>Objet</b> Matériels dispo - ${new Date().toLocaleDateString('fr-FR')}${ignores ? ' · ' + ignores + ' module' + (ignores > 1 ? 's' : '') + ' ignoré' + (ignores > 1 ? 's' : '') + ' (partis ou de côté)' : ''}</p>
         <div class="pb-md-liste">${ok.map(ligne).join('')}</div>
         <div class="sx-fenetre-boutons">
           <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
