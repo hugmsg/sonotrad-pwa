@@ -677,6 +677,65 @@ Object.assign(App, {
 
   // Aperçu du bon dans la fenêtre de correction : pages dessinées par pdf.js (déjà chargé pour la lecture),
   // ce qui marche aussi sur téléphone, où un PDF dans un cadre ne s'affiche pas toujours.
+  // Aperçu d'un PDF déjà enregistré (commande ou ordre d'expédition) : lu par cmd_pdf puis dessiné comme à l'import
+  // (2026-12-04 : l'aperçu Google Drive restait blanc hors session Google)
+  async _cdeApercuEnregistre(type, id, cadre) {
+    S.cmdPdfCache = S.cmdPdfCache || {};
+    const cle = type + '-' + id;
+    try {
+      const b64 = S.cmdPdfCache[cle] || (S.cmdPdfCache[cle] = (await this._otPost({ action: 'cmd_pdf', type, id }, 90000)).pdf);
+      if (cadre.isConnected) await this._cdeApercu({ b64 }, cadre);
+    } catch (e) {
+      delete S.cmdPdfCache[cle];
+      if (cadre.isConnected) cadre.innerHTML = '<div class="sx-vide">Aperçu impossible (' + _otEsc(e.message) + ')</div>';
+    }
+  },
+
+  /* ─ Agence LOXAM vérifiée dans l'annuaire (feuille Adresses du fichier LV/CMR, 2026-12-04) ─
+     Seul le code agence se saisit ; le nom et l'adresse viennent de l'annuaire. */
+  _cdeAgences() { return ((S.lvu && S.lvu.agencies) || []).filter(a => /^\d{3,4}$/.test(String(a.code || '').trim())); },
+  _cdeAgAnnuaire(code) {
+    const c = String(code || '').trim();
+    if (!/^\d{1,4}$/.test(c)) return null;
+    return this._cdeAgences().find(a => String(a.code).trim().padStart(4, '0') === c.padStart(4, '0')) || null;
+  },
+  _cdeCp(adresse) { const m = String(adresse || '').match(/\b(\d{5})\b/g); return m ? m[m.length - 1] : ''; },
+  _cdeAgencesParCp(adresse) {
+    const cp = this._cdeCp(adresse);
+    return cp ? this._cdeAgences().filter(a => String(a.cp || '').trim() === cp) : [];
+  },
+  _cdeDestination(ag) { return ag ? (String(ag.ville || ag.nom || '').trim() + ' ' + String(ag.code).trim().padStart(4, '0')).toUpperCase() : ''; },
+  // Ligne sous le champ « Code agence » : agence trouvée, ou propositions d'après le code postal de l'adresse
+  _cdeHtmlAgenceVerif(code, adresse) {
+    if (!this._cdeAgences().length) return '<span class="sx-aide">Annuaire des agences indisponible : code non vérifié.</span>';
+    const c = String(code || '').trim();
+    const ag = this._cdeAgAnnuaire(c);
+    if (ag) {
+      const cp = this._cdeCp(adresse);
+      return `<span class="cd-ok">✓ ${_otEsc(ag.nom)}</span><span class="sx-aide"> — ${_otEsc([ag.adresse, (ag.cp + ' ' + ag.ville).trim()].filter(Boolean).join(', '))}</span>`
+        + (cp && String(ag.cp || '').trim() && cp !== String(ag.cp).trim() ? `<div class="cd-al-attention">Code postal de l’adresse du bon (${_otEsc(cp)}) différent de l’agence (${_otEsc(ag.cp)}) : livraison ailleurs qu’à l’agence ?</div>` : '');
+    }
+    const props = this._cdeAgencesParCp(adresse);
+    return (c ? `<div class="cd-al-attention">Code ${_otEsc(c)} inconnu de l’annuaire des agences</div>` : '<div class="cd-al-attention">Code agence à saisir</div>')
+      + (props.length ? `<div class="sx-aide">D’après le code postal de l’adresse : ${props.map(a =>
+        `<button type="button" class="cd-lien" data-ag="${_otEsc(String(a.code).trim())}">${_otEsc(String(a.code).trim() + ' ' + a.nom)}</button>`).join(' · ')}</div>` : '');
+  },
+  // Branche la vérification sur un champ agence (et, s'il y en a un, le champ adresse) d'une fenêtre
+  _cdeBrancherAgence(voile, champAgence, champAdresse) {
+    const zone = voile.querySelector('.cd-agence-verif');
+    if (!zone || !champAgence) return;
+    const maj = () => { zone.innerHTML = this._cdeHtmlAgenceVerif(champAgence.value, champAdresse ? champAdresse.value : ''); };
+    champAgence.addEventListener('input', maj);
+    if (champAdresse) champAdresse.addEventListener('input', maj);
+    zone.addEventListener('click', e => {
+      const b = e.target.closest('[data-ag]');
+      if (!b) return;
+      champAgence.value = b.dataset.ag;
+      maj();
+    });
+    maj();
+  },
+
   async _cdeApercu(it, cadre) {
     try {
       await this._cdeLibs();
@@ -823,20 +882,21 @@ Object.assign(App, {
   async cdeModifier(id) {
     const c = (S.cde.liste || []).find(x => x.id === id);
     if (!c) return;
+    await this._bcbEnsureAgencies();
     const val = await new Promise(resolve => {
       const voile = document.createElement('div');
       voile.className = 'sx-voile';
-      // PDF enregistré affiché à côté des champs (aperçu Drive), comme la fenêtre « Vérifier / corriger » (2026-12-04)
+      // PDF enregistré affiché à côté des champs, comme la fenêtre « Vérifier / corriger » (2026-12-04)
       const pdfId = c.pdf && (c.pdf.id || (String(c.pdf.url || '').match(/[-\w]{25,}/) || [])[0]);
       voile.innerHTML = `<div class="sx-fenetre pb-fenetre${pdfId ? ' cd-fenetre' : ''}" role="dialog" aria-modal="true" aria-labelledby="cd-mo-titre">
-        ${pdfId ? `<div class="cd-fenetre-pdf"><iframe class="cd-apercu cd-apercu-drive" src="https://drive.google.com/file/d/${encodeURIComponent(pdfId)}/preview" title="PDF de la commande ${_otEsc(c.numero)}"></iframe></div><div class="cd-fenetre-champs">` : ''}
+        ${pdfId ? `<div class="cd-fenetre-pdf"><div class="cd-apercu" aria-label="PDF de la commande ${_otEsc(c.numero)}"><div class="sx-chargement">Aperçu du PDF…</div></div></div><div class="cd-fenetre-champs">` : ''}
         <h3 id="cd-mo-titre">Modifier la commande ${_otEsc(c.numero)}</h3>
         <p class="sx-aide">${_otEsc([c.code_planning, c.ref_module, _cdeEuros(c.total_ht)].filter(Boolean).join(' · '))}
           ${c.pdf && c.pdf.url ? ` · <a href="${_otEsc(c.pdf.url)}" target="_blank" rel="noopener">voir le PDF</a>` : ''}</p>
         <label class="cd-champ"><span>N° d’affaire</span><input class="sx-champ" id="cd-mo-aff" value="${_otEsc(c.affaire || '')}" placeholder="2026-098 ou 2026-CONTA071"></label>
         <label class="cd-champ"><span>Date de commande</span><input class="sx-champ" type="date" id="cd-mo-dc" value="${_otEsc(c.date_commande || '')}"></label>
         <label class="cd-champ"><span>Date souhaitée de livraison</span><input class="sx-champ" type="date" id="cd-mo-ds" value="${_otEsc(c.date_souhaitee || '')}"></label>
-        <label class="cd-champ"><span>Agence (4 chiffres)</span><input class="sx-champ" id="cd-mo-cl" inputmode="numeric" maxlength="4" value="${_otEsc(c.client || '')}"></label>
+        <label class="cd-champ"><span>Agence (4 chiffres)</span><input class="sx-champ" id="cd-mo-cl" inputmode="numeric" maxlength="4" value="${_otEsc(c.client || '')}"><span class="cd-agence-verif"></span></label>
         ${c.ebp_le ? `<div class="sx-bandeau sx-bandeau-attention">Déjà exportée dans EBP le ${_otEsc(new Date(c.ebp_le).toLocaleDateString('fr-FR'))} : corrigez aussi la facture dans EBP.</div>` : ''}
         <span class="sx-aide">N° de commande, module et montant ne se modifient pas ici : en cas d’erreur, annuler puis réimporter.</span>
         <div class="sx-fenetre-boutons">
@@ -854,6 +914,8 @@ Object.assign(App, {
       });
       document.body.appendChild(voile);
       voile.querySelector('#cd-mo-aff').focus();
+      this._cdeBrancherAgence(voile, voile.querySelector('#cd-mo-cl'), null);
+      if (pdfId) this._cdeApercuEnregistre('cde', c.id, voile.querySelector('.cd-apercu'));
     });
     if (!val) return;
     try {

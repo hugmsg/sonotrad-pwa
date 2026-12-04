@@ -78,7 +78,8 @@ function _expAnalyser(texte, texteBt) {
       if (morceaux.every(_expEstModule)) morceaux.forEach(r => { if (!d.modules.some(x => x.ref === r)) d.modules.push({ ref: r, code: '' }); });
     }
   }
-  const pour = t.match(/^\s*POUR\s+(.+?)\s*$/im);
+  // « POUR <ville> <code> » seulement : le « pour LOXAM: » de la zone de signature n'est pas une destination (2026-12-04)
+  const pour = t.match(/^[ \t]*POUR[ \t]+(.+?[ \t]\d{3,5})[ \t]*$/im);
   d.destination = pour ? pour[1].replace(/\s+/g, ' ').trim() : '';
   d.agence = (d.destination.match(/(\d{3,5})\s*$/) || [])[1] || '';
   const ap = t.match(/A\s+PARTIR\s+DU\s*:?\s*(\d{1,2}\s*\/\s*\d{1,2}(?:\s*\/\s*\d{2,4})?)/i);
@@ -246,6 +247,7 @@ Object.assign(App, {
 
   // recues : PDF venus de « Commandes reçues » (recues.js), rangés dans « Traités » une fois enregistrés.
   async expImporter(fichiers, recues = null) {
+    await this._bcbEnsureAgencies();   // agence vérifiée dans l'annuaire au contrôle (2026-12-04)
     fichiers = [...(fichiers || [])].filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
     if (!fichiers.length) return this.toast('Choisissez un ou plusieurs fichiers PDF');
     const E = this._expEtat();
@@ -373,7 +375,21 @@ Object.assign(App, {
         + ') : comparez-les, puis « Garder celle-ci » sur la bonne version' + (recent === it ? ' — c’est la plus récente' : ''));
     }
     if (!d.modules.length) bloque('Aucun module lu dans les Commentaires');
-    if (!d.agence) attention('Agence non lue (« POUR … »)');
+    // Agence vérifiée dans l'annuaire ; non lue → déduite du code postal de l'adresse s'il n'y a qu'une agence (2026-12-04)
+    if (this._cdeAgences().length) {
+      if (!d.agence) {
+        const props = this._cdeAgencesParCp(d.adresse);
+        if (props.length === 1) {
+          d.agence = String(props[0].code).trim();
+          d.destination = this._cdeDestination(props[0]);
+          info('Agence ' + d.agence + ' (' + props[0].nom + ') déduite du code postal de l’adresse : à vérifier sur le PDF');
+        }
+      }
+      const agA = d.agence ? this._cdeAgAnnuaire(d.agence) : null;
+      if (agA) d.destination = this._cdeDestination(agA);
+      else if (d.agence) attention('Agence ' + d.agence + ' inconnue de l’annuaire des agences');
+    }
+    if (!d.agence) attention('Agence non lue (« POUR … ») : saisir le code agence (Vérifier / corriger)');
     if (!d.bt) attention('N° du bon de transfert non lu');
     if (!d.a_partir_du) info('Pas de date « à partir du »');
     d.modules.forEach(mo => {
@@ -550,7 +566,8 @@ Object.assign(App, {
 
   // Champs communs. d = {numero, date_commande, agence, destination, a_partir_du, bt, adresse, modules:[{ref, code}]}
   // Renvoie les valeurs saisies, ou null si on ferme. it = élément d'import (aperçu du PDF) ou null.
-  async _expFenetre({ titre, aide, d, it, numeroModifiable, pdfUrl }) {
+  async _expFenetre({ titre, aide, d, it, numeroModifiable, pdfUrl, enregistre }) {
+    await this._bcbEnsureAgencies();
     const champ = (cle, libelle, val, sousTexte = '') => `<label class="cd-champ"><span>${libelle}</span>
       <input class="sx-champ" data-c="${cle}" value="${_otEsc(val == null ? '' : val)}" autocomplete="off" ${cle === 'numero' && !numeroModifiable ? 'readonly' : ''}>
       ${sousTexte ? `<span class="sx-aide">${_otEsc(sousTexte)}</span>` : ''}</label>`;
@@ -560,8 +577,8 @@ Object.assign(App, {
     const voile = document.createElement('div');
     voile.className = 'sx-voile';
     voile.innerHTML = `<div class="sx-fenetre pb-fenetre cd-fenetre" role="dialog" aria-modal="true" aria-labelledby="exp-cor-titre">
-      ${it ? `<div class="cd-fenetre-pdf"><div class="cd-apercu" aria-label="Aperçu de l’ordre d’expédition"><div class="sx-chargement">Aperçu du PDF…</div></div>
-        <button type="button" class="cd-lien" data-pdf="1">Ouvrir le PDF dans un onglet</button></div>` : ''}
+      ${it || enregistre ? `<div class="cd-fenetre-pdf"><div class="cd-apercu" aria-label="Aperçu de l’ordre d’expédition"><div class="sx-chargement">Aperçu du PDF…</div></div>
+        ${it ? '<button type="button" class="cd-lien" data-pdf="1">Ouvrir le PDF dans un onglet</button>' : ''}</div>` : ''}
       <div class="cd-fenetre-champs">
       <h3 id="exp-cor-titre">${_otEsc(titre)}</h3>
       ${aide ? `<p class="sx-aide">${aide}</p>` : ''}
@@ -571,8 +588,11 @@ Object.assign(App, {
         <textarea class="sx-champ cd-zone" data-c="modules" rows="${Math.max(2, (d.modules || []).length + 1)}" spellcheck="false">${_otEsc(modulesTexte)}</textarea>
         <span class="sx-aide">Code laissé vide : retrouvé au Planning par le n° du module.</span></label>
       ${champ('bt', 'N° du bon de transfert', d.bt, diff('bt', d.bt))}
-      ${champ('destination', 'Destination (« POUR … »)', d.destination, diff('destination', d.destination))}
-      ${champ('agence', 'Code agence', d.agence, diff('agence', d.agence))}
+      <label class="cd-champ"><span>Code agence LOXAM</span>
+        <input class="sx-champ" data-c="agence" value="${_otEsc(d.agence || '')}" inputmode="numeric" maxlength="4" autocomplete="off">
+        ${diff('agence', d.agence) ? `<span class="sx-aide">${_otEsc(diff('agence', d.agence))}</span>` : ''}
+        ${d.destination ? `<span class="sx-aide">Lu sur le bon : « POUR ${_otEsc(d.destination)} »</span>` : ''}
+        <span class="cd-agence-verif"></span></label>
       ${champ('a_partir_du', 'À partir du (jj/mm/aa)', _cdeEbpDate(d.a_partir_du))}
       ${champ('date_commande', 'Date de commande (jj/mm/aa)', _cdeEbpDate(d.date_commande))}
       <label class="cd-champ"><span>Adresse de livraison</span>
@@ -596,6 +616,8 @@ Object.assign(App, {
       document.body.appendChild(voile);
       voile.querySelector('[data-c="modules"]').focus({ preventScroll: true });
       if (it) this._cdeApercu(it, voile.querySelector('.cd-apercu'));
+      else if (enregistre) this._cdeApercuEnregistre(enregistre.type, enregistre.id, voile.querySelector('.cd-apercu'));
+      this._cdeBrancherAgence(voile, voile.querySelector('[data-c="agence"]'), voile.querySelector('[data-c="adresse"]'));
     });
     if (!v) return null;
     const modules = [];
@@ -605,7 +627,10 @@ Object.assign(App, {
     });
     return {
       numero: v.numero.replace(/\s+/g, ''), modules, bt: v.bt.replace(/\s+/g, ''),
-      destination: v.destination, agence: v.agence.replace(/\s+/g, ''),
+      // Destination tirée de l'annuaire (ville + code) ; sinon celle lue sur le bon si l'agence n'a pas changé
+      agence: v.agence.replace(/\s+/g, ''),
+      destination: this._cdeDestination(this._cdeAgAnnuaire(v.agence.replace(/\s+/g, '')))
+        || (v.agence.replace(/\s+/g, '') === String(d.agence || '') ? d.destination || '' : ''),
       a_partir_du: _expDate(v.a_partir_du, _expDate(v.date_commande) || d.date_commande),
       date_commande: _expDate(v.date_commande) || d.date_commande || '',
       adresse: v.adresse.split('\n').map(l => l.trim()).filter(Boolean).join(' | '),
@@ -687,7 +712,7 @@ Object.assign(App, {
     const d = JSON.parse(JSON.stringify(x));
     d.modules = (d.modules || []).map(m => ({ ref: m.ref, code: m.code }));
     const v = await this._expFenetre({ titre: 'Modifier l’ordre ' + x.numero, d, it: null, numeroModifiable: false,
-      pdfUrl: x.pdf && x.pdf.url,
+      pdfUrl: x.pdf && x.pdf.url, enregistre: x.pdf ? { type: 'exp', id: x.id } : null,
       aide: 'Un module retiré perd la commande au Planning (s’il n’a pas de LV) ; un module ajouté la reçoit. Pour un autre n° de commande : annuler, puis importer le nouvel ordre.' });
     if (!v) return;
     v.modules.forEach(mo => {

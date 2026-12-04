@@ -7,7 +7,7 @@
                  expeditions.js, affiché ICI (_cdeRendre / _expRendre redirigés quand cet écran est ouvert).
      En cours  : commandes enregistrées qui ont encore une étape — colonne « Reste à faire » :
                    reconditionnement → (fiche OT à valider) → exporter dans EBP ;
-                   établi (comparé à un devis DEV-…) → ouvrir la fiche OT Établi → la valider → exporter dans EBP ;
+                   validation (comparée à un devis DEV-…) → ouvrir la fiche OT Établi → la valider → exporter dans EBP ;
                    expédition → créer la LV → départ.
      À revoir  : en cours avec un problème (écart de prix, sans OT, agence ou affaire manquante / anormale, matériel
                  introuvable) + trous des suites de n° d'affaire + devis commandés sans commande rattachée.
@@ -19,8 +19,12 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const CMD_ONGLETS = [['trier', 'À trier'], ['cours', 'En cours'], ['revoir', 'À revoir'], ['terminees', 'Terminées'], ['annulees', 'Annulées']];
-const CMD_GENRES = [['', 'Tous'], ['recond', 'Reconditionnement'], ['etabli', 'Établi'], ['exp', 'Expédition']];
-const CMD_GENRE_NOM = { recond: 'Recond.', etabli: 'Établi', exp: 'Expédition' };
+// Type de COMMANDE (2026-12-04, Hugo) : reconditionnement (OT), validation d'un chiffrage (devis DEV-…), expédition.
+// Le type de MATÉRIEL (module, container, établi…) est une autre colonne : un établi peut aussi avoir un ordre d'expédition.
+const CMD_GENRES = [['', 'Tous'], ['recond', 'Reconditionnement'], ['valid', 'Validation'], ['exp', 'Expédition']];
+const CMD_GENRE_NOM = { recond: 'Recond.', valid: 'Validation', exp: 'Expédition' };
+const CMD_GENRE_AIDE = { recond: 'Commande de reconditionnement (comparée à l’OT)', valid: 'Commande qui valide un chiffrage (devis DEV-…)', exp: 'Ordre d’expédition' };
+const CMD_MATERIEL_NOM = { module: 'Module', container: 'Container', etabli: 'Établi' };
 
 // Les écrans d'import existants se dessinent ici quand LOXAM › Commandes est ouvert
 (function () {
@@ -59,7 +63,7 @@ Object.assign(App, {
     if (C.chargement) return;
     C.chargement = true;
     this._cmdRendre();
-    const att = [this._recCharger(true)];
+    const att = [this._recCharger(true), this._bcbEnsureAgencies()];
     const E = this._expEtat();
     if (force || !E.liste) att.push(this._otGet({ action: 'exp_liste' }, 60000).then(d => { E.liste = d.expeditions || []; })
       .catch(e => { E.liste = E.liste || []; this.toast('Expéditions indisponibles : ' + e.message, 5000); }));
@@ -110,15 +114,19 @@ Object.assign(App, {
 
   _cmdLigneCde(c, pbAffaire) {
     const etabli = /^DEV-/i.test(String(c.ot_numero || ''));
-    const r = { cle: 'cde-' + c.id, genre: etabli ? 'etabli' : 'recond', o: c, id: c.id, numero: c.numero, recu: c.cree_le,
+    const r = { cle: 'cde-' + c.id, genre: etabli ? 'valid' : 'recond', o: c, id: c.id, numero: c.numero, recu: c.cree_le,
       annulee: c.statut === 'annulee', revoir: [], reste: '', acts: [] };
     if (r.annulee) return r;
     const v = String(c.verif_prix || '');
     if (v && v !== 'OK') r.revoir.push(v === 'SANS OT' ? 'Aucun OT trouvé pour comparer le prix'
       : v === 'CODE NON TROUVE' ? 'Matériel introuvable au Planning' : 'Écart de prix : ' + v.replace(/^ECART\s*/, ''));
     if (!c.client) r.revoir.push('Agence manquante');
-    if (!c.affaire) r.revoir.push('N° d’affaire manquant');
-    else if (pbAffaire[c.numero]) r.revoir.push(pbAffaire[c.numero]);
+    else if (this._cdeAgences().length && !this._cdeAgAnnuaire(c.client)) r.revoir.push('Agence ' + c.client + ' inconnue de l’annuaire');
+    // N° d'affaire : reconditionnement seulement (les commandes de validation n'en ont pas, 2026-12-04)
+    if (!etabli) {
+      if (!c.affaire) r.revoir.push('N° d’affaire manquant');
+      else if (pbAffaire[c.numero]) r.revoir.push(pbAffaire[c.numero]);
+    }
     const f = this._cmdFiche(c.code_planning, etabli);
     const ficheOk = f && (f.statut === 'validee' || f.statut === 'envoyee');
     if (etabli && !f) {
@@ -134,6 +142,22 @@ Object.assign(App, {
     return r;
   },
 
+  // Type de matériel d'un code Planning : fiche OT (le plus sûr), sinon devis de chiffrage, sinon modèle du Planning
+  _cmdMateriel(code) {
+    const c = _cdeNorm(code);
+    if (!c) return '';
+    const f = ((S.pb && S.pb.fiches) || []).filter(x => _cdeNorm(x.code_planning) === c && x.statut !== 'annulee').sort((a, b) => b.id - a.id)[0];
+    if (f && f.modele) return f.modele;
+    if (((S.chf && S.chf.devis) || []).some(d => _cdeNorm(d.code_planning) === c && d.statut !== 'annule')) return 'etabli';
+    const m = this._cdeModuleParCode(code);
+    return m && m.d.module ? this._otTypeDuModele(m.d.module) : '';
+  },
+
+  _cmdHtmlMateriels(codes) {
+    const t = [...new Set(codes.map(c => this._cmdMateriel(c)).filter(Boolean))];
+    return t.length ? t.map(x => `<span class="ch-statut cmd-mat-${x}">${CMD_MATERIEL_NOM[x] || _otEsc(x)}</span>`).join(' ') : '<span class="sx-aide">?</span>';
+  },
+
   _cmdDevis(numero) {
     const n = String(numero || '').replace(/-[A-Z]$/, '');   // DEV-2026-004-B → DEV-2026-004
     return ((S.chf && S.chf.devis) || []).find(d => d.numero === n) || null;
@@ -146,6 +170,7 @@ Object.assign(App, {
     r.mods = mods;
     if (r.annulee) return r;
     if (!x.agence) r.revoir.push('Agence manquante');
+    else if (this._cdeAgences().length && !this._cdeAgAnnuaire(x.agence)) r.revoir.push('Agence ' + x.agence + ' inconnue de l’annuaire');
     const absents = mods.filter(z => !z.m).map(z => z.mo.ref);
     if (absents.length) r.revoir.push('Introuvable au Planning : ' + absents.join(', '));
     const sansLv = this._expLvAFaire(x).length;
@@ -329,8 +354,15 @@ Object.assign(App, {
     const tout = l.every(r => C.selL.has(r.cle));
     return entete + `<div class="sx-carte cd-tableau-cadre"><table class="cd-tableau cmd-tableau">
       <thead><tr><th class="cd-case"><input type="checkbox" aria-label="Tout sélectionner" ${tout ? 'checked' : ''} onclick="App.cmdSelToutL(this.checked)"></th>
-        <th>Type</th><th>N° commande</th><th>Matériel</th><th>Agence</th><th class="cd-num">Montant HT</th><th>Comparé à</th><th>${C.onglet === 'terminees' ? 'Fait' : C.onglet === 'annulees' ? 'Motif' : 'Reste à faire'}</th><th class="cd-fin"></th></tr></thead><tbody>
+        <th>Type</th><th>Matériel</th><th>N° commande</th><th>Code</th><th>Agence</th><th class="cd-num">Montant HT</th><th>Comparé à</th><th>${C.onglet === 'terminees' ? 'Fait' : C.onglet === 'annulees' ? 'Motif' : 'Reste à faire'}</th><th class="cd-fin"></th></tr></thead><tbody>
       ${l.map(r => this._cmdHtmlLigne(r)).join('')}</tbody></table></div>`;
+  },
+
+  // Code agence en gras, nom de l'agence d'après l'annuaire (sinon la destination lue sur le bon)
+  _cmdHtmlAgence(code, destination) {
+    const ag = code ? this._cdeAgAnnuaire(code) : null;
+    const sous = ag ? ag.nom : destination;
+    return `<b>${_otEsc(code || '?')}</b>${sous ? `<div class="sx-aide">${_otEsc(sous)}</div>` : ''}`;
   },
 
   _cmdHtmlLigne(r) {
@@ -339,7 +371,7 @@ Object.assign(App, {
     let materiel, agence, montant, compare, sousNum, gerer;
     if (r.genre === 'exp') {
       materiel = (r.mods || []).map(({ mo, m }) => `<div><b>${_otEsc((m && m.d.code) || mo.code || '?')}</b> <span class="sx-aide">${_otEsc(mo.ref)} · ${_otEsc(this._expEtapeTexte(m))}</span></div>`).join('') || '—';
-      agence = `<b>${_otEsc(o.agence || '?')}</b>${o.destination ? `<div class="sx-aide">${_otEsc(o.destination)}</div>` : ''}`;
+      agence = this._cmdHtmlAgence(o.agence, o.destination);
       montant = '—';
       compare = o.a_partir_du ? `<span class="sx-aide">à partir du ${_otEsc(_cdeEbpDate(o.a_partir_du))}</span>` : '—';
       sousNum = [_cdeEbpDate(o.date_commande), o.bt ? 'BT ' + o.bt : ''].filter(Boolean).join(' · ');
@@ -347,7 +379,7 @@ Object.assign(App, {
     } else {
       const m = this._cdeModuleParCode(o.code_planning);
       materiel = `<b>${_otEsc(o.code_planning || '—')}</b> <span class="sx-aide">${_otEsc(o.ref_module || '')}${m ? ' · ' + (m.parti ? 'parti' : 'sur parc') : ''}</span>`;
-      agence = `<b>${_otEsc(o.client || '?')}</b>${o.destination ? `<div class="sx-aide">${_otEsc(o.destination)}</div>` : ''}`;
+      agence = this._cmdHtmlAgence(o.client, o.destination);
       montant = _cdeEuros(o.total_ht);
       compare = `${this._cdeHtmlVerif(o.verif_prix)}${o.ot_numero ? `<div class="sx-aide">${/^DEV-/.test(o.ot_numero) ? 'Devis' : 'OT'} ${_otEsc(o.ot_numero)}</div>` : ''}`;
       sousNum = [_cdeEbpDate(o.date_commande), o.affaire].filter(Boolean).join(' · ');
@@ -362,7 +394,8 @@ Object.assign(App, {
       + (r.acts.length ? `<div class="ch-acts">${r.acts.join('')}</div>` : '');
     return `<tr class="${r.annulee ? 'cd-annulee' : ''}">
       <td class="cd-case"><input type="checkbox" ${C.selL.has(r.cle) ? 'checked' : ''} aria-label="Sélectionner ${_otEsc(r.numero)}" onclick="App.cmdSelL('${r.cle}', this.checked)"></td>
-      <td><span class="ch-statut cmd-genre-${r.genre}">${CMD_GENRE_NOM[r.genre]}</span></td>
+      <td><span class="ch-statut cmd-genre-${r.genre}" title="${CMD_GENRE_AIDE[r.genre]}">${CMD_GENRE_NOM[r.genre]}</span></td>
+      <td>${this._cmdHtmlMateriels(r.genre === 'exp' ? (r.mods || []).map(({ mo, m }) => (m && m.d.code) || mo.code) : [o.code_planning])}</td>
       <td><b>${_otEsc(r.numero)}</b>${o.source === 'ocr' ? ' <span class="cd-badge">OCR</span>' : ''}${sousNum ? `<div class="sx-aide">${_otEsc(sousNum)}</div>` : ''}</td>
       <td>${materiel}</td>
       <td>${agence}</td>

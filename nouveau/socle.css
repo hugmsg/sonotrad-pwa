@@ -854,7 +854,6 @@ span.pb-ot-sans { cursor: default; }
 .cd-fenetre-champs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cd-fenetre-pdf { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cd-apercu { max-height: 45dvh; overflow: auto; background: #E9EDF1; border: 1px solid var(--sx-ligne, #D5DCE3); border-radius: 10px; padding: 6px; }
-.cd-apercu-drive { display: block; width: 100%; min-height: 45dvh; padding: 0; }
 .cd-apercu-page { display: block; width: 100%; height: auto; background: #FFFFFF; box-shadow: 0 1px 3px rgba(20, 36, 51, .2); }
 .cd-apercu-page + .cd-apercu-page { margin-top: 8px; }
 @media (min-width: 900px) {
@@ -1164,7 +1163,13 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 .cmd-type-AUTRE  { background: #EEF2F5; color: var(--sx-gris); }
 /* LOXAM › Commandes, écran unique (2026-12-04) : type de commande, étape suivante, onglet « À revoir » */
 .cmd-genre-recond { background: var(--sx-vert-fond); color: var(--sx-vert); }
-.cmd-genre-etabli { background: var(--sx-orange-fond); color: var(--sx-orange); }
+.cmd-genre-valid  { background: var(--sx-orange-fond); color: var(--sx-orange); }
+/* Type de matériel (module, container, établi) : étiquettes à bord, distinctes du type de commande */
+.cmd-mat-module, .cmd-mat-container, .cmd-mat-etabli { background: #FFFFFF; border: 1px solid currentColor; }
+.cmd-mat-module    { color: var(--sx-bleu-fonce); }
+.cmd-mat-container { color: #6B4E16; }
+.cmd-mat-etabli    { color: #7A3E9D; }
+.cd-agence-verif { display: block; margin-top: 4px; }
 .cmd-genre-exp    { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
 .cmd-reste { font-weight: 700; color: var(--sx-bleu-fonce); }
 .cmd-etat .ch-acts { margin-top: 4px; }
