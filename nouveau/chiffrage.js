@@ -428,6 +428,7 @@ Object.assign(App, {
       d.envoye_le ? 'envoyé le ' + _chfDateCourte(d.envoye_le) + (d.envoye_par ? ' par ' + d.envoye_par : '') : '',
       d.pdf && d.pdf.url ? '' : 'pas encore de PDF',
     ].filter(Boolean).join(' · ');
+    if (d.statut === 'commande' && !d.pdf && this._otAdmin()) b.push(`<button type="button" class="sx-btn sx-btn-second" onclick="App.chfPdfCommande(${Number(d.id)})" title="Devis repris de l’ancien outil : PDF créé avec les prix du devis, sans rien changer">Créer le PDF</button>`);
     if (d.statut === 'commande' && d.modele === 'etabli') b.unshift(`<button type="button" class="sx-btn sx-btn-principal" onclick="App.chfFicheOt(${Number(d.id)})">Fiche OT</button>`);
     return `<section class="ch-suivi">
       <span class="ch-lbl">Suivi</span>
@@ -587,6 +588,20 @@ Object.assign(App, {
       else this.toast('Enregistrement impossible : ' + err.message, 7000);
     }
     if (S.view === 'chf-devis') this._chfRendreDevis();
+  },
+
+  // Devis commandé sans PDF (repris de l'ancien outil) : PDF créé une fois, contenu du devis inchangé (2026-12-04)
+  async chfPdfCommande(id) {
+    let d = (this._chfEtat().devis || []).find(x => Number(x.id) === Number(id));
+    if (!d || d.statut !== 'commande' || d.pdf) return;
+    try {
+      const blob = await this._chfPdf(d);
+      const b64 = await new Promise((ok, ko) => { const fr = new FileReader(); fr.onload = () => ok(String(fr.result).split(',')[1]); fr.onerror = ko; fr.readAsDataURL(blob); });
+      const r = await this._otPost({ action: 'chf_pdf', id: d.id, pdf: b64 }, 90000);
+      d = r.devis; this._chfMaj(d);
+      this.toast('✓ PDF du devis ' + _chfNumero(d) + ' créé', 4000);
+    } catch (err) { this.toast('PDF impossible : ' + err.message, 7000); }
+    if (S.view === 'chf-devis') this._chfRendreDevis(); else if (S.view === 'chf-liste') this.go('chf-liste');
   },
 
   async chfApercu() {

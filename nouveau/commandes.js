@@ -782,7 +782,8 @@ Object.assign(App, {
         affaire: d.affaire, ref_module: d.ref_module, destination: d.destination, client: d.client, adresse: d.adresse,
         date_souhaitee: d.date_souhaitee, code_planning: it.code, ot_numero: ot ? ot.numero : '', ot_total: ot ? ot.total : '',
         verif_prix: it.verif, source: it.corrige && it.source === 'texte' ? 'manuel' : it.source,
-        devis_id: it.devis && (it.devis.statut !== 'commande' || it.devis.commande_ref === d.numero) ? it.devis.id : '',
+        // devis déjà « commandé » à la main (sans n° de commande) : rattaché aussi (2026-12-04)
+        devis_id: it.devis && (it.devis.statut !== 'commande' || !it.devis.commande_ref || it.devis.commande_ref === d.numero) ? it.devis.id : '',
       };
       try {
         const r = await this._otPost({ action: 'cde_enregistrer', commande, pdf: it.b64, nom: it.fichier }, 90000);
