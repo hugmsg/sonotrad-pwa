@@ -854,6 +854,7 @@ span.pb-ot-sans { cursor: default; }
 .cd-fenetre-champs { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .cd-fenetre-pdf { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cd-apercu { max-height: 45dvh; overflow: auto; background: #E9EDF1; border: 1px solid var(--sx-ligne, #D5DCE3); border-radius: 10px; padding: 6px; }
+.cd-apercu-drive { display: block; width: 100%; min-height: 45dvh; padding: 0; }
 .cd-apercu-page { display: block; width: 100%; height: auto; background: #FFFFFF; box-shadow: 0 1px 3px rgba(20, 36, 51, .2); }
 .cd-apercu-page + .cd-apercu-page { margin-top: 8px; }
 @media (min-width: 900px) {

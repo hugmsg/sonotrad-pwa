@@ -105,7 +105,9 @@ function _cdeAnalyser(texte) {
     || g(/CODE\s+[ÉE]TABL[I1l]\s*[:.]?\s*([A-Za-z0-9]{4,})/i)
     || g(/CODE\s+MODULE\s*[:.]?\s*([A-Za-z0-9]{4,})/i);
   if (!d.libelle) d.libelle = g(/^[ \t]*(SOUS ENS[^\n]*?)(?:[ \t]+[\d., ]+[.,]\d{2}.*)?$/im) || '';
-  d.destination = g(/^\s*POUR\s+(.+?)\s*$/im);
+  // « POUR ARNAGE 1043 » : doit finir par le code agence — sinon la lecture prenait le « pour LOXAM: » de la signature
+  // (bons d'établis, sans ligne POUR : destination vide, agence prise au Planning — 2026-12-04)
+  d.destination = g(/^[ \t]*POUR[ \t]+(.+?[ \t]\d{4})[ \t]*$/im);
   d.client = (d.destination.match(/(\d{4})\s*$/) || [])[1] || '';
   const ie = idx(/^Exp[ée]dier\s+l.article/i), id = idx(/^Date\s+souhait/i);
   d.adresse = ie >= 0 && id > ie
@@ -360,7 +362,7 @@ Object.assign(App, {
           <td>${c.affaire ? (c.pdf && c.pdf.url ? `<a class="cd-affaire" href="${_otEsc(c.pdf.url)}" target="_blank" rel="noopener" title="PDF de la commande ${_otEsc(c.numero)}">${_otEsc(c.affaire)}</a>` : `<b>${_otEsc(c.affaire)}</b>`) : '<span class="sx-aide">—</span>'}</td>
           <td>${_otEsc(_cdeEbpDate(c.date_commande))}</td>
           <td><b>${_otEsc(c.code_planning || '—')}</b> <span class="sx-aide">${_otEsc(c.ref_module || '')}${m ? ' · ' + (m.parti ? 'parti' : 'sur parc') : ''}</span></td>
-          <td>${_otEsc(c.destination || c.client || '')}</td>
+          <td><b>${_otEsc(c.client || '?')}</b>${c.destination ? `<div class="sx-aide">${_otEsc(c.destination)}</div>` : ''}</td>
           <td class="cd-num">${_cdeEuros(c.total_ht)}</td>
           <td>${this._cdeHtmlVerif(c.verif_prix)}${c.ot_numero ? `<div class="sx-aide">${/^DEV-/.test(c.ot_numero) ? 'Devis' : 'OT'} ${_otEsc(c.ot_numero)}</div>` : ''}</td>
           <td>${annulee ? `<span class="sx-aide" title="${_otEsc(c.motif_annulation || '')}">annulée</span>` : c.ebp_le ? `<span class="sx-aide">exportée le ${new Date(c.ebp_le).toLocaleDateString('fr-FR')}</span>` : '<span class="cd-aexporter">à exporter</span>'}</td>
@@ -824,7 +826,10 @@ Object.assign(App, {
     const val = await new Promise(resolve => {
       const voile = document.createElement('div');
       voile.className = 'sx-voile';
-      voile.innerHTML = `<div class="sx-fenetre pb-fenetre" role="dialog" aria-modal="true" aria-labelledby="cd-mo-titre">
+      // PDF enregistré affiché à côté des champs (aperçu Drive), comme la fenêtre « Vérifier / corriger » (2026-12-04)
+      const pdfId = c.pdf && (c.pdf.id || (String(c.pdf.url || '').match(/[-\w]{25,}/) || [])[0]);
+      voile.innerHTML = `<div class="sx-fenetre pb-fenetre${pdfId ? ' cd-fenetre' : ''}" role="dialog" aria-modal="true" aria-labelledby="cd-mo-titre">
+        ${pdfId ? `<div class="cd-fenetre-pdf"><iframe class="cd-apercu cd-apercu-drive" src="https://drive.google.com/file/d/${encodeURIComponent(pdfId)}/preview" title="PDF de la commande ${_otEsc(c.numero)}"></iframe></div><div class="cd-fenetre-champs">` : ''}
         <h3 id="cd-mo-titre">Modifier la commande ${_otEsc(c.numero)}</h3>
         <p class="sx-aide">${_otEsc([c.code_planning, c.ref_module, _cdeEuros(c.total_ht)].filter(Boolean).join(' · '))}
           ${c.pdf && c.pdf.url ? ` · <a href="${_otEsc(c.pdf.url)}" target="_blank" rel="noopener">voir le PDF</a>` : ''}</p>
@@ -837,7 +842,7 @@ Object.assign(App, {
         <div class="sx-fenetre-boutons">
           <button type="button" class="sx-btn sx-btn-discret" data-r="0">Retour</button>
           <button type="button" class="sx-btn sx-btn-principal" data-r="1">Enregistrer</button>
-        </div></div>`;
+        </div>${pdfId ? '</div>' : ''}</div>`;
       const fin = v => { voile.remove(); resolve(v); };
       voile.addEventListener('click', e => {
         if (e.target === voile) return fin(null);
