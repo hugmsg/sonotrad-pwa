@@ -1423,6 +1423,7 @@ Object.assign(App, {
     bar.innerHTML = `<div class="pb-actions-in">
       <b>${n} module${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}</b>
       ${this._pbPeutEtape() ? `<button type="button" class="pb-action pb-action-etape" onclick="App.prodSelEtape()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg> Changer d'étape…</button>` : ''}
+      ${this._pbPeutEtape() ? `<button type="button" class="pb-action" onclick="App.prodSelTravaux()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg> Modifier les travaux…</button>` : ''}
       <button type="button" class="pb-action" onclick="App.prodSelPasDOt()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg> Pas d'OT…</button>
       ${this._lvpPeut && this._lvpPeut() ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelCreerLv()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg> Créer la LV…</button>` : ''}
       ${this._pbPeutEtape() && App.prodSelParti ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelParti()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg> Marquer parti…</button>` : ''}
@@ -1478,6 +1479,64 @@ Object.assign(App, {
     }
     this.toast('✓ ' + faits + ' module' + (faits > 1 ? 's' : '') + ' sans OT' + (echecs.length ? ' — échec : ' + echecs.join(', ') : ''), echecs.length ? 8000 : 3500);
     this._pbRendre();
+  },
+
+  /* Texte « Travaux » d'un ou plusieurs matériels (2026-12-04) : action `planning_travaux` (un seul appel) — Planning G,
+     Demandes F, commentaire des fiches OT brouillon / à valider / validée. Partis ignorés. */
+  async prodSelTravaux() {
+    if (!this._pbPeutEtape()) return;
+    const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
+    const mods = lignes.filter(l => !l.parti).map(l => ({ d: (S.deps || []).find(x => x.code === l.d.code) || l.d, sel: l.code }));
+    const partis = lignes.length - mods.length;
+    if (!mods.length) { this.toast('Aucun matériel modifiable dans la sélection (tous partis)', 5000); return; }
+    const textes = [...new Set(mods.map(m => String(m.d.description || '').trim()))];
+    const texte = await new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre pb-fenetre pb-fen-etape" role="dialog" aria-modal="true" aria-labelledby="pb-tr-titre">
+        <h3 id="pb-tr-titre">Travaux de ${mods.length} matériel${mods.length > 1 ? 's' : ''}</h3>
+        <p class="sx-aide pb-ets-codes">${_otEsc(mods.map(m => m.d.code).join(', '))}${partis ? ' — ' + partis + ' parti' + (partis > 1 ? 's' : '') + ' ignoré' + (partis > 1 ? 's' : '') : ''}</p>
+        ${textes.length > 1 ? `<p class="sx-aide">Textes actuels différents (${textes.length}) : le nouveau texte remplacera chacun d’eux.</p>` : ''}
+        <textarea id="pb-tr-texte" class="sx-champ" rows="3" maxlength="500" style="width:100%;resize:vertical" placeholder="ex. STANDARD PORTE ET FENETRE PIGNON + BOITE DE DERIVATION">${textes.length === 1 ? _otEsc(textes[0]) : ''}</textarea>
+        <p class="sx-aide">Mis à jour : Planning (colonne Travaux), demande LOXAM liée, fiches OT pas encore envoyées.</p>
+        <div class="sx-fenetre-boutons">
+          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
+          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Enregistrer</button>
+        </div></div>`;
+      const champ = voile.querySelector('#pb-tr-texte');
+      const fermer = v => { voile.remove(); resolve(v); };
+      voile.addEventListener('click', e => {
+        if (e.target === voile) return fermer(null);
+        const r = e.target.closest('[data-r]');
+        if (r) fermer(r.dataset.r === '1' ? champ.value : null);
+      });
+      champ.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); fermer(champ.value); }
+        else if (e.key === 'Escape') fermer(null);
+      });
+      document.body.appendChild(voile);
+      champ.focus(); champ.select();
+    });
+    if (texte === null) return;
+    const propre = texte.replace(/\s+/g, ' ').trim();
+    if (textes.length === 1 && textes[0] === propre) { this.toast('Texte inchangé', 2500); return; }
+    this.toast('⏳ Mise à jour des travaux…', 60000);
+    let res;
+    try { res = await this._otPost({ action: 'planning_travaux', codes: mods.map(m => m.d.code), texte: propre }, 90000); }
+    catch (e) { this.toast('Échec : ' + e.message, 8000); return; }
+    const faits = new Set((res.faits || []).map(c => String(c).toUpperCase()));
+    mods.forEach(m => { if (faits.has(String(m.d.code).toUpperCase())) { m.d.description = res.texte; S.pb.sel.delete(m.sel); } });
+    const ext = [];
+    if (res.demandes) ext.push(res.demandes + ' demande' + (res.demandes > 1 ? 's' : ''));
+    if (res.fiches) ext.push(res.fiches + ' fiche' + (res.fiches > 1 ? 's' : '') + ' OT');
+    const val = (res.validees || []).map(v => v.numero_ot || v.code);
+    this.toast('✓ Travaux de ' + faits.size + ' matériel' + (faits.size > 1 ? 's' : '') + ' — Planning' + (ext.length ? ', ' + ext.join(', ') : '')
+      + (val.length ? ' — fiche validée : « Refaire les documents » pour ' + val.join(', ') : '')
+      + ((res.ignores || []).length ? ' — ignoré : ' + res.ignores.join(' ; ') : '')
+      + ((res.avertissements || []).length ? ' — ⚠ ' + res.avertissements.join(' ; ') : ''),
+      (val.length || (res.ignores || []).length || (res.avertissements || []).length) ? 12000 : 4000);
+    if (res.fiches) { S.pb.fiches = null; try { await this._pbChargerFiches(); } catch (e) { /* relu plus tard */ } }
+    this._pbApresEtape();
   },
 
   /* Changement d'étape groupé (2026-11-20) : même action `planning_etape` que la fenêtre d'un module, appelée
