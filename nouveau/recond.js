@@ -625,6 +625,25 @@ Object.assign(App, {
 
   // Sanitaire = pièces refacturées en « main-d'œuvre pièces » (réf. SON- avec un prix pièce).
   _otEstSanitaire(r) { return /^SON-/.test(r.ref) && Number(r.prix_piece) > 0; },
+  // SON-0000 en sanitaire = petites pièces non référencées : le MONTANT de la ligne se tape (prix pièce saisi,
+  // admins), il entre dans la somme des pièces comme les autres (comme dans l'Excel, 2026-12-04).
+  _otSanLibre(l) { return !!l && l.bloc === 'sanitaire' && String(l.ref || '').toUpperCase() === 'SON-0000'; },
+  _otSanLibreEdit(l) { return this._otSanLibre(l) && this._otAdmin() && this._otModifiable(); },
+  // Montant tapé → prix pièce saisi (quantité 1 si vide) ; vide = plus de montant
+  _otSanLibrePoser(l, texte) {
+    const v = String(texte || '').replace(/\s/g, '').replace(',', '.');
+    const n = parseFloat(v);
+    if (v === '' || isNaN(n)) { l.prix_piece_saisi = null; return; }
+    if (!(Number(l.quantite) > 0)) l.quantite = 1;
+    l.prix_piece_saisi = Math.round(Math.max(0, n) / Number(l.quantite) * 10000) / 10000;
+  },
+  // Quantité changée sur SON-0000 : le montant tapé reste le même (c'est un total, pas un prix unitaire)
+  _otSanLibreQte(l, q) {
+    const tot = this._otSanLibre(l) ? this._otSanLibreMontant(l) : null;
+    l.quantite = q;
+    if (tot !== null && Number(q) > 0) l.prix_piece_saisi = Math.round(tot / Number(q) * 10000) / 10000;
+  },
+  _otSanLibreMontant(l) { return l.prix_piece_saisi != null && Number(l.quantite) > 0 ? Math.round(l.prix_piece_saisi * l.quantite * 100) / 100 : null; },
 
   // Ligne de la liste sanitaire de l'Excel encore sans quantité : affichée seulement, jamais enregistrée.
   _otPenseBete(l) { return !!l && l.origine === 'modele' && !(Number(l.quantite) > 0); },
@@ -903,7 +922,7 @@ Object.assign(App, {
     const res = [...S.ot.refs.values()]
       .filter(r => !this._otNonUtilisee(r))   // réf. non utilisées : pas proposées (2026-11-30)
       .filter(r => bloc === 'bureau' ? r.ref !== 'SON-0100'
-        : this._otEstSanitaire(r) === sanitaire && r.ref !== 'SON-0100' && r.ref !== 'SON-0101' && r.ref !== 'SON-0102')
+        : (this._otEstSanitaire(r) || (sanitaire && r.ref === 'SON-0000')) === sanitaire && r.ref !== 'SON-0100' && r.ref !== 'SON-0101' && r.ref !== 'SON-0102')
       .filter(r => r.ref.toLowerCase().startsWith(q) || (r.description || '').toLowerCase().includes(q))
       .sort((a, b) => (b.ref.toLowerCase() === q) - (a.ref.toLowerCase() === q) || a.ref.localeCompare(b.ref, 'fr', { numeric: true }))
       .slice(0, 12);
@@ -1216,7 +1235,10 @@ Object.assign(App, {
   },
   // Montant de MO tapé au clavier (remplace le tarif) : administrateur, fiche modifiable ; pas en sanitaire.
   _otRgMoEdit() { return this._otAdmin() && this._otModifiable(); },
-  _otRgMaxC(g) { return OT_RG_MAXC[g] + (g !== 's' && this._otRgMoEdit() ? 1 : 0); },
+  _otRgMaxC(g, r) {
+    if (g === 's') return r !== undefined && this._otSanLibreEdit(this._otRgLigne(g, r)) ? 3 : OT_RG_MAXC.s;
+    return OT_RG_MAXC[g] + (this._otRgMoEdit() ? 1 : 0);
+  },
   _otRgVide(l) {
     return l.origine !== 'office' && !(Number(l.quantite) > 0) && !String(l.bloc === 'travaux' ? l.libelle || '' : l.ref || '').trim();
   },
@@ -1268,8 +1290,12 @@ Object.assign(App, {
     const modif = this._otModifiable(), admin = this._otAdmin(), idx = S.ot.rgIdx[g];
     const ro = modif ? '' : ' readonly';
     const moEdit = g !== 's' && this._otRgMoEdit();
-    const prix = (pu, m, vide, l, r) => !admin ? '' : `<td class="sx-rg-d sx-rg-pu">${pu === null ? '' : _otPrix(pu)}</td>`
-      + (moEdit && l
+    const prix = (pu, m, vide, l, r) => !admin ? '' : `<td class="sx-rg-d sx-rg-pu">${pu === null || this._otSanLibre(l) ? '' : _otPrix(pu)}</td>`
+      + (g === 's' && l && this._otSanLibreEdit(l)
+        ? `<td class="sx-rg-saisie sx-rg-d"><input id="ot-rg-s-${r}-3" data-rg="s" data-r="${r}" data-c="3" class="sx-rg-mo${l.prix_piece_saisi != null ? ' sx-manuel' : ''}"
+             value="${l.prix_piece_saisi != null ? _otEsc(_otQte(this._otSanLibreMontant(l))) : ''}" placeholder="montant" inputmode="decimal" autocomplete="off"
+             title="Petites pièces non référencées : tapez le montant total de la ligne" aria-label="Montant ligne ${r + 1}"></td>`
+        : moEdit && l
         ? `<td class="sx-rg-saisie sx-rg-d"><input id="ot-rg-${g}-${r}-3" data-rg="${g}" data-r="${r}" data-c="3" class="sx-rg-mo${l.mo_saisi != null ? ' sx-manuel' : ''}"
              value="${l.mo_saisi != null ? _otEsc(_otQte(l.mo_saisi)) : ''}" placeholder="${l.mo_saisi == null && m !== null ? _otPrix(m) : ''}" inputmode="decimal" autocomplete="off"
              title="Montant tapé = remplace le tarif ; case vidée = retour au tarif" aria-label="MO ligne ${r + 1}"></td>`
@@ -1301,7 +1327,7 @@ Object.assign(App, {
         if (f) puces.push('<span class="sx-badge sx-badge-office">FORFAIT</span>');
         if (k && !f && !tr) puces.push('<span class="sx-badge sx-badge-prevu">RÉF. SANS TARIF · montant au contrôle</span>');
         if (g === 'p' && tr && this._otEstSanitaire(tr)) puces.push('<span class="sx-badge sx-badge-prevu">SANITAIRE · à saisir en 2.</span>');
-        if (g === 's' && (f || (tr && !this._otEstSanitaire(tr)))) puces.push('<span class="sx-badge sx-badge-prevu">PIÈCE · à saisir en 1.</span>');
+        if (g === 's' && (f || (tr && !this._otEstSanitaire(tr) && k !== 'SON-0000'))) puces.push('<span class="sx-badge sx-badge-prevu">PIÈCE · à saisir en 1.</span>');
         if (k && vus[k].length > 1) puces.push(`<span class="sx-badge sx-badge-prevu">aussi l. ${vus[k].filter(n => n !== r + 1).join(', ')}</span>`);
       }
       const nom = l ? (l.libelle || (f ? f.intitule : tr ? tr.description : '')) : '';
@@ -1373,7 +1399,8 @@ Object.assign(App, {
     const n = S.ot.rgIdx[g];
     if (cible) { const pos = n.findIndex(i => i !== null && S.ot.lignes[i] === cible); r = pos >= 0 ? pos : Math.min(r, n.length - 1); }
     else r = versBas ? n.length - 1 : Math.min(r, n.length - 1);
-    c = Math.max(0, Math.min(this._otRgMaxC(g), c));
+    c = Math.max(0, Math.min(this._otRgMaxC(g, r), c));
+    if (g === 's' && c === 2) c = 1;
     const el = document.getElementById(`ot-rg-${g}-${r}-${c}`) || document.getElementById(`ot-rg-${g}-${r}-0`);
     if (!el) return;
     el.focus();
@@ -1390,6 +1417,15 @@ Object.assign(App, {
     if (!this._otModifiable()) return;
     const g = el.dataset.rg, r = +el.dataset.r, c = +el.dataset.c;
     let l = this._otRgLigne(g, r);
+    if (c === 3 && g === 's') {                      // SON-0000 : montant des petites pièces
+      if (!l) return;
+      this._otSanLibrePoser(l, el.value);
+      el.classList.toggle('sx-manuel', l.prix_piece_saisi != null);
+      const q = document.getElementById(`ot-rg-s-${r}-1`);
+      if (q && !q.value && l.quantite) q.value = _otQte(l.quantite);
+      this._otModifie(false);
+      return;
+    }
     if (c === 3) {                                   // MO tapée : remplace le tarif ; vide = retour au tarif
       if (!l) return;
       const n = parseFloat(el.value.replace(/\s/g, '').replace(',', '.'));
@@ -1406,7 +1442,7 @@ Object.assign(App, {
     }
     if (c === 1) {
       const n = parseFloat(el.value.replace(/\s/g, '').replace(',', '.'));
-      l.quantite = el.value.trim() === '' || isNaN(n) ? null : Math.max(0, n);
+      this._otSanLibreQte(l, el.value.trim() === '' || isNaN(n) ? null : Math.max(0, n));
     } else if (g === 't') {
       l.libelle = el.value;
     } else {
@@ -1609,16 +1645,17 @@ Object.assign(App, {
     }
     if (k === 'Tab') {
       e.preventDefault();
-      const max = this._otRgMaxC(g);
-      if (e.shiftKey) { if (c > 0) this._otRgAller(g, r, c - 1); else if (r > 0) this._otRgAller(g, r - 1, max); }
-      else if (c < max) this._otRgAller(g, r, c + 1);
+      const max = this._otRgMaxC(g, r);
+      const saut = d => g === 's' && c + d === 2 ? c + 2 * d : c + d;   // sanitaire : pas de colonne 2 (occasion)
+      if (e.shiftKey) { if (c > 0) this._otRgAller(g, r, saut(-1)); else if (r > 0) this._otRgAller(g, r - 1, this._otRgMaxC(g, r - 1)); }
+      else if (c < max) this._otRgAller(g, r, saut(1));
       else this._otRgAller(g, r + 1, 0);
       return;
     }
     if (k === 'ArrowDown') { e.preventDefault(); this._otRgAller(g, r + 1, c); return; }
     if (k === 'ArrowUp') { e.preventDefault(); this._otRgAller(g, r - 1, c); return; }
-    if (k === 'ArrowRight' && fin && c < this._otRgMaxC(g)) { e.preventDefault(); this._otRgAller(g, r, c + 1); return; }
-    if (k === 'ArrowLeft' && debut && c > 0) { e.preventDefault(); this._otRgAller(g, r, c - 1); }
+    if (k === 'ArrowRight' && fin && c < this._otRgMaxC(g, r)) { e.preventDefault(); this._otRgAller(g, r, g === 's' && c === 1 ? 3 : c + 1); return; }
+    if (k === 'ArrowLeft' && debut && c > 0) { e.preventDefault(); this._otRgAller(g, r, g === 's' && c === 3 ? 1 : c - 1); }
   },
 
   /* ═════════════════════════ CONTRÔLE (administrateur) ═════════════════════════ */
@@ -1935,7 +1972,11 @@ Object.assign(App, {
         l.origine === 'bureau' ? '<span class="sx-etiquette sx-e-bloc">AJOUT BUREAU</span>' : '',
         sansTarif ? `<span class="sx-etiquette sx-e-alerte" id="ot-st-alerte-${i}"${manuel ? ' hidden' : ''}>SANS TARIF</span>` : '',
       ].join('');
-      const montant = sanitaire
+      const montant = sanitaire && this._otSanLibreEdit(l)
+        ? `<input id="ot-mo-${i}" class="sx-case sx-case-mo${l.prix_piece_saisi != null ? ' sx-manuel' : ''}" type="text" inputmode="decimal"
+             aria-label="Montant des petites pièces en euros" placeholder="montant" title="Petites pièces non référencées : montant total de la ligne"
+             value="${l.prix_piece_saisi != null ? _otQte(this._otSanLibreMontant(l)) : ''}" oninput="App._otSaisirPieceLibre(${i}, this)">`
+        : sanitaire
         ? `<span class="sx-aide" id="ot-mo-${i}"></span>`
         : `<span style="display:inline-flex;align-items:center;gap:2px;">
              ${modif ? `<button type="button" class="sx-retirer" id="ot-raz-${i}" style="width:28px;height:28px;font-size:15px;${manuel ? '' : 'visibility:hidden;'}"
@@ -1995,7 +2036,9 @@ Object.assign(App, {
         : l.mo_saisi !== null ? 'manuel' : (Number(c.mo_unitaire) ? nombre(c.mo_unitaire) : '—');
       const champ = document.getElementById('ot-mo-' + i);
       if (!champ) return;
-      if (l.bloc === 'sanitaire') {
+      if (l.bloc === 'sanitaire' && champ.tagName === 'INPUT') {
+        if (champ !== document.activeElement && l.prix_piece_saisi == null) champ.placeholder = aJour ? 'montant' : '…';
+      } else if (l.bloc === 'sanitaire') {
         champ.textContent = c && Number(c.piece_ligne) > 0 ? 'pièce ' + _otEuros(c.piece_ligne) : (aJour ? '—' : '…');
       } else if (l.mo_saisi === null && champ !== document.activeElement) {
         champ.value = c && Number(c.mo_ligne) ? nombre(c.mo_ligne) : '';
@@ -2042,8 +2085,19 @@ Object.assign(App, {
     const l = S.ot.lignes[i];
     if (!l) return;
     const n = parseFloat(String(v).replace(',', '.'));
-    l.quantite = String(v).trim() === '' || isNaN(n) ? null : Math.max(0, n);
+    this._otSanLibreQte(l, String(v).trim() === '' || isNaN(n) ? null : Math.max(0, n));
     document.getElementById('ot-q-' + i)?.closest('tr')?.classList.toggle('sx-vide-ligne', !(Number(l.quantite) > 0));
+    this._otModifie(false);
+    this._otMajMontants();
+  },
+
+  _otSaisirPieceLibre(i, champ) {
+    const l = S.ot.lignes[i];
+    if (!l) return;
+    this._otSanLibrePoser(l, champ.value);
+    champ.classList.toggle('sx-manuel', l.prix_piece_saisi != null);
+    const q = document.getElementById('ot-q-' + i);
+    if (q && !q.value && l.quantite) q.value = _otQte(l.quantite);
     this._otModifie(false);
     this._otMajMontants();
   },
