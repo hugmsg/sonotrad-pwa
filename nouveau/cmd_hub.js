@@ -231,7 +231,7 @@ Object.assign(App, {
     el.innerHTML = `<div class="sx-ecran pb-ecran">
       ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Commandes', sousTitre: sous, large: true })}
       <div class="pb-barre"><div class="pb-barre-in">${importEnCours ? this._cmdHtmlBarreImport() : this._cmdHtmlBarre(n)}</div></div>
-      <main class="pb-contenu" id="pb-corps">${importEnCours ? this._cmdHtmlImport() : C.onglet === 'trier' ? this._cmdHtmlTrier() : this._cmdHtmlListe(lignes)}</main>
+      <main class="pb-contenu" id="cmd-corps">${importEnCours ? this._cmdHtmlImport() : C.onglet === 'trier' ? this._cmdHtmlTrier() : this._cmdHtmlListe(lignes)}</main>
       <div class="pb-actions" id="cmd-actions" hidden></div>
     </div>`;
     this._cmdMajActions();
@@ -413,7 +413,7 @@ Object.assign(App, {
   cmdType(t) { this.cmdGenre(t); },
   cmdRecherche(v) {
     this._cmdEtat().q = v;
-    const corps = document.getElementById('pb-corps');
+    const corps = document.getElementById('cmd-corps');
     if (corps) corps.innerHTML = this._cmdHtmlListe(this._cmdLignes());
     this._cmdMajActions();
   },

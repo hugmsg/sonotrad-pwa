@@ -254,7 +254,7 @@ Object.assign(App, {
       ${this._otEntete({ retour: this._otRetourListe(), titre: 'Commandes',
         sousTitre: 'Reconditionnement · ' + sous, large: true, bandeau: this._otNav('cde') })}
       <div class="pb-barre"><div class="pb-barre-in">${imp ? this._cdeHtmlBarreImport() : this._cdeHtmlBarreListe(nbAExporter)}</div></div>
-      <main class="pb-contenu" id="pb-corps">${imp ? this._cdeHtmlImport() : this._cdeHtmlListe()}</main>
+      <main class="pb-contenu" id="cde-corps">${imp ? this._cdeHtmlImport() : this._cdeHtmlListe()}</main>
       <div class="pb-actions" id="cde-actions" ${!imp && C.sel.size ? '' : 'hidden'}>${!imp ? this._cdeHtmlActions() : ''}</div>
     </div>`;
   },
@@ -391,7 +391,7 @@ Object.assign(App, {
   cdeFiltre(f) { S.cde.filtre = f; S.cde.sel = new Set(); this._cdeRendre(); },
   cdeRecherche(v) {
     S.cde.q = v;
-    const corps = document.getElementById('pb-corps');
+    const corps = document.getElementById('cde-corps');
     if (corps) corps.innerHTML = this._cdeHtmlListe();
   },
   cdeSel(id, on) {
@@ -400,7 +400,7 @@ Object.assign(App, {
   },
   cdeSelTout(on) {
     S.cde.sel = new Set(on ? this._cdeListeFiltree().filter(c => c.statut !== 'annulee').map(c => c.id) : []);
-    const corps = document.getElementById('pb-corps');
+    const corps = document.getElementById('cde-corps');
     if (corps) corps.innerHTML = this._cdeHtmlListe();
     this._cdeMajActions();
   },

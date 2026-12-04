@@ -349,9 +349,10 @@ Object.assign(App, {
   _pbRendre() {
     const el = document.getElementById('prod-bureau-root');
     if (!el) return;
-    // Colonne « Travaux » (description du Planning) : toujours affichée depuis le 2026-12-02 (avant : bouton, choix par appareil)
+    // Colonne « Travaux » (description du Planning) : bouton « Travaux », choix gardé par appareil, affichée par défaut
+    // (bouton remis le 2026-12-04 ; c'est la bascule Tableau / Colonnes qui est retirée)
     S.pb.sel = S.pb.sel || new Set();
-    S.pb.desc = true;   // colonne « Travaux » toujours affichée (2026-12-02, bouton retiré)
+    if (S.pb.desc === undefined) { try { S.pb.desc = localStorage.getItem('snt_pb_travaux') !== '0'; } catch (e) { S.pb.desc = true; } }
     if (S.pb.vue === 'arr') return this._pbArrRendre();
     if (S.pb.vue === 'exp') return this._expRendre();
     if (S.pb.vue === 'lv') return this._lvpRendre();
@@ -389,10 +390,7 @@ Object.assign(App, {
             <input id="pb-q" type="search" placeholder="Code, n° module, agence, chantier, n° OT, LV…" value="${_otEsc(P.q)}" oninput="App.prodRecherche(this.value)">
           </div>
           ${this._pbHtmlTypes(types, lignes)}
-          <div class="pb-bascule" role="group" aria-label="Affichage">
-            <button type="button" aria-pressed="true">Tableau</button>
-            <button type="button" aria-pressed="false" onclick="App.prodColonnes()">Colonnes</button>
-          </div>
+          <button type="button" class="pb-bouton" aria-pressed="${!!P.desc}" onclick="App.prodTravaux()" title="Afficher ou masquer la description des travaux (Planning, colonne G)">Travaux</button>
           <button type="button" class="pb-bouton" onclick="App.prodActualiser()">Actualiser</button>
           ${this._pbPeutEtape() ? '<button type="button" class="sx-btn sx-btn-principal pb-btn-ajout" onclick="App.prodFenetreAjout()">+ Ajouter<span class="pb-sans-tel"> au Planning</span></button>' : ''}
         </div>
