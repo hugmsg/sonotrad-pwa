@@ -787,6 +787,8 @@ Object.assign(App, {
     const deps = this._expLvAFaire(x).map(m => m.d);
     if (!deps.length) return this.toast('Tous les modules de cet ordre ont déjà une LV (ou sont partis)');
     const ag = x.agence || '';
+    S.lvu.retour = null;
+    this.lvuNew();               // formulaire vidé : rien ne reste de la LV précédente
     S.lvu.loxamItems = deps.map(d => ag ? Object.assign({}, d, { ag }) : d);
     S.lvu.selectedItems = new Set(deps.map(d => d.code));
     S.activity = 'lvu';

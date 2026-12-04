@@ -86,7 +86,7 @@ Object.assign(App, {
     S.pb.sel.clear();
     S.lvu.retour = 'prod';
     S.activity = 'lvu';
-    if (S.lvu.modif) this.lvuNew();
+    this.lvuNew();               // formulaire vidé : rien ne reste de la LV précédente (commande, BT, note… — incident LV 01897)
     S.lvu.loxamItems = deps;
     S.lvu.selectedItems = new Set(deps.map(d => d.code));
     await this.lvuInit();
