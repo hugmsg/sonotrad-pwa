@@ -15,7 +15,8 @@
      Annulées.
    Droits : admins (tout) ; activité LOXAM : expéditions seulement (cde_* et chf_* sont réservés aux admins).
    Imprimer : un seul PDF avec les bons d'origine des lignes cochées, dans l'ordre affiché (cmd_pdf / rec_pdf + pdf-lib).
-   Les anciennes entrées (Reconditionnement › Commandes, Production › Expéditions) restent le temps de la vérification.
+   Validé par Hugo le 2026-12-07 : anciennes entrées retirées (onglets Reconditionnement › Commandes et
+   Production › Expéditions, qui renvoient ici) et bouton manuel « Commandé » du Chiffrage retiré.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const CMD_ONGLETS = [['trier', 'À trier'], ['cours', 'En cours'], ['revoir', 'À revoir'], ['terminees', 'Terminées'], ['annulees', 'Annulées']];

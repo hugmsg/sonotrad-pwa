@@ -208,7 +208,8 @@ Object.assign(App, {
     if (admin) {
       if (d.statut === 'brouillon' && d.pdf) b.push(`<button type="button" class="ch-act ch-act-bleu" onclick="App.chfEnvoyer([${id}])">Envoyer…</button>`);
       if (d.statut === 'brouillon' && !d.pdf) b.push(`<button type="button" class="ch-act" onclick="App.chfOuvrirDevis(${id})" title="Ouvrir puis Enregistrer pour faire le PDF">Faire le PDF</button>`);
-      if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="ch-act ch-act-vert" onclick="App.chfStatut(${id},'commande')">Commandé</button>`);
+      // « Commandé » à la main retiré le 2026-12-07 : un devis passe « commandé » à l'import de la commande LOXAM
+      // (LOXAM › Commandes, type Validation), sinon la commande n'y est pas rattachée (raté 197756/7 du 04/12)
       if (d.statut === 'envoye') b.push(`<button type="button" class="ch-act" onclick="App.chfStatut(${id},'refuse')">Refusé</button>`);
       if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="ch-act ch-act-discret" onclick="App.chfStatut(${id},'annule')" title="Annuler le devis">Annuler…</button>`);
     }
@@ -420,7 +421,6 @@ Object.assign(App, {
 
   _chfHtmlEtats(d) {
     const b = [];
-    if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="sx-btn sx-btn-second" onclick="App.chfStatut(${Number(d.id)},'commande')">Commandé par LOXAM</button>`);
     if (d.statut === 'envoye') b.push(`<button type="button" class="sx-btn sx-btn-discret" onclick="App.chfStatut(${Number(d.id)},'refuse')">Refusé</button>`);
     if (d.statut === 'envoye' || d.statut === 'brouillon') b.push(`<button type="button" class="sx-btn sx-btn-discret" onclick="App.chfStatut(${Number(d.id)},'annule')">Annuler le devis…</button>`);
     const hist = [

@@ -194,8 +194,8 @@ Object.assign(App, {
   _cdePeut() { return this._otAdmin(); },
 
   otOuvrirCommandes() {
-    if (!this._cdePeut()) { this.toast('⛔ Réservé aux administrateurs'); return; }
-    this.go('ot-commandes');
+    // Ancienne entrée Reconditionnement › Commandes : renvoie à LOXAM › Commandes depuis le 2026-12-07
+    return this.cmdOuvrir();
   },
 
   /* ─ Données ─ */

@@ -511,10 +511,11 @@ Object.assign(App, {
 
   _pbNav(actif) {
     const b = (cle, texte) => `<button type="button" class="pb-nav-btn" aria-pressed="${actif === cle}" onclick="App.prodVue('${cle}')">${texte}</button>`;
-    return `<nav class="pb-nav" aria-label="Vues">${b('prod', 'Production')}${b('arr', 'Arrivées (historique)')}${this._expPeut && this._expPeut() ? b('exp', 'Expéditions') : ''}${this._lvpPeut && this._lvpPeut() ? b('lv', 'LV / CMR') : ''}</nav>`;
+    return `<nav class="pb-nav" aria-label="Vues">${b('prod', 'Production')}${b('arr', 'Arrivées (historique)')}${this._lvpPeut && this._lvpPeut() ? b('lv', 'LV / CMR') : ''}</nav>`;
   },
 
   prodVue(v) {
+    if (v === 'exp') return this.cmdOuvrir();   // Expéditions : dans LOXAM › Commandes depuis le 2026-12-07
     S.pb.vue = v;
     this._pbRendre();
     if (v === 'arr') this._pbArrCharger();

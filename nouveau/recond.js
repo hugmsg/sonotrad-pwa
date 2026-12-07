@@ -147,7 +147,7 @@ Object.assign(App, {
   _otNav(actif) {
     if (!this._otAdmin()) return '';
     const b = (cle, texte, action) => `<button type="button" class="pb-nav-btn" aria-pressed="${actif === cle}" onclick="${actif === cle ? '' : action}">${texte}</button>`;
-    return `<nav class="pb-nav" aria-label="Vues">${b('fiches', 'Fiches', "App.go('ot-liste')")}${b('cde', 'Commandes', 'App.otOuvrirCommandes()')}${b('tarifs', 'Tarifs', 'App.otOuvrirTarifs()')}${b('bord', 'Tableau de bord', 'App.otOuvrirBord()')}</nav>`;
+    return `<nav class="pb-nav" aria-label="Vues">${b('fiches', 'Fiches', "App.go('ot-liste')")}${b('tarifs', 'Tarifs', 'App.otOuvrirTarifs()')}${b('bord', 'Tableau de bord', 'App.otOuvrirBord()')}</nav>`;
   },
   // Retour commun aux vues de Reconditionnement : là d'où l'on est venu (menu LOXAM ou accueil)
   _otRetourListe() {
