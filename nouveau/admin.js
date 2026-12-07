@@ -229,7 +229,7 @@ Object.assign(App, {
 
   async _createUser() {
     const btn = document.querySelector('#admin-create-form .btn-primary');
-    if (btn && btn.disabled) return; // protection double-clic
+    // Double clic : géré par le blocage général des boutons (app.js) — ne pas tester btn.disabled (déjà grisé par lui).
     const prenom = document.getElementById('nu-prenom').value.trim();
     const nom    = document.getElementById('nu-nom').value.trim();
     const role   = document.getElementById('nu-role').value;

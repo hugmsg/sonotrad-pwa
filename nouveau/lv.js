@@ -1096,8 +1096,8 @@ Object.assign(App, {
 
   // ── Marquer/démarquer "Parti" depuis l'Historique ────────────────────────
   async lvuTogglePartiHistory(numero, currentParti, btn) {
-    // Bouton bloqué pendant l'appel (quelques secondes) pour éviter les clics répétés.
-    if (btn && btn.disabled) return;
+    // Double clic : géré par le blocage général des boutons (app.js). Ne PAS tester btn.disabled ici : ce blocage
+    // grise le bouton AVANT l'appel, la méthode s'arrêtait donc toujours (🚚 sans effet du 02/12 au 07/12, LV 01907).
     const btnHtml = btn ? btn.innerHTML : '';
     if (btn) { btn.disabled = true; btn.style.opacity = '0.5'; btn.innerHTML = '⏳'; }
     const nextParti = !currentParti;
