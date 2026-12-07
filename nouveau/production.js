@@ -55,9 +55,19 @@ Object.assign(App, {
   },
   prodOuvrir() {
     S.pb = S.pb || { etapes: [], filtre: '', type: '', q: '', replies: {}, fiches: null, fichesChargement: false };
+    // Arrivées a sa propre carte (2026-12-07) : la carte Production ne doit pas rouvrir sur elle
+    if (S.pb.vue === 'arr' || S.pb.vue === 'exp') S.pb.vue = 'prod';
     // « À démarrer » replié à chaque ouverture (demande de Hugo, 18/11) : un clic sur son titre le déplie
     S.pb.replies = Object.assign({}, S.pb.replies, { demarrer: true });
     this.go('prod-bureau');
+  },
+
+  // Carte « Arrivées » du menu LOXAM (2026-12-07, avant : onglet « Arrivées (historique) » de Production) — même écran
+  prodArrivees() {
+    S.pb = S.pb || { etapes: [], filtre: '', type: '', q: '', replies: {}, fiches: null, fichesChargement: false };
+    S.pb.vue = 'arr';
+    this.go('prod-bureau');
+    this._pbArrCharger();
   },
 
   // Appelé par go('prod-bureau')
@@ -511,7 +521,7 @@ Object.assign(App, {
 
   _pbNav(actif) {
     const b = (cle, texte) => `<button type="button" class="pb-nav-btn" aria-pressed="${actif === cle}" onclick="App.prodVue('${cle}')">${texte}</button>`;
-    return `<nav class="pb-nav" aria-label="Vues">${b('prod', 'Production')}${b('arr', 'Arrivées (historique)')}${this._lvpPeut && this._lvpPeut() ? b('lv', 'LV / CMR') : ''}</nav>`;
+    return `<nav class="pb-nav" aria-label="Vues">${b('prod', 'Production')}${this._lvpPeut && this._lvpPeut() ? b('lv', 'LV / CMR') : ''}</nav>`;
   },
 
   prodVue(v) {
@@ -651,8 +661,8 @@ Object.assign(App, {
       </select>`;
     _sxGarderDefilement(el);
     el.innerHTML = `<div class="sx-ecran pb-ecran">
-      ${this._otEntete({ retour: { texte: 'LOXAM', action: 'App.go(\'loxam-menu\')' }, titre: 'Production',
-        sousTitre: pret ? toutes.length + ' arrivées enregistrées' : 'chargement des arrivées…', large: true, bandeau: this._pbNav('arr') })}
+      ${this._otEntete({ retour: { texte: 'LOXAM', action: 'App.go(\'loxam-menu\')' }, titre: 'Arrivées',
+        sousTitre: pret ? toutes.length + ' arrivées enregistrées' : 'chargement des arrivées…', large: true })}
       <div class="pb-barre"><div class="pb-barre-in">
         <div class="pb-ligne">
           <div class="sx-recherche pb-recherche">${_OT_SVG_LOUPE}

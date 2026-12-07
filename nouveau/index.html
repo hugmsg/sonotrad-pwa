@@ -504,8 +504,14 @@
           <div class="activity-card" data-ready="true" onclick="App.prodEntree()">
             <div class="activity-icon">🏭</div>
             <div class="activity-name">Production</div>
-            <div class="activity-desc">En cours · Arrivées · Historique LV</div>
+            <div class="activity-desc">En cours · LV / CMR</div>
             <span id="lxmenu-badge-prod" class="activity-badge badge-loading">⟳ Chargement…</span>
+          </div>
+          <!-- Arrivées (2026-12-07, avant : onglet de Production) : pour tout le monde, comme Production -->
+          <div class="activity-card" data-ready="true" onclick="App.prodArrivees()">
+            <div class="activity-icon">🚚</div>
+            <div class="activity-name">Arrivées</div>
+            <div class="activity-desc">Historique des arrivées · Parc</div>
           </div>
           <!-- Stock PIDEM -->
           <div class="activity-card" data-ready="true" onclick="App.loxamMenuGoStock('stk-accueil')">
