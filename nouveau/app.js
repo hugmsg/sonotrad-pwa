@@ -400,6 +400,12 @@ const App = {
     if (lxChfCard) lxChfCard.style.display = recondOk ? '' : 'none';
     const lxCmdCard = document.getElementById('lxmenu-cmd-card');   // Commandes : admins + LOXAM (expéditions), 2026-12-04
     if (lxCmdCard) lxCmdCard.style.display = isAdmin || acts.includes('loxam') ? '' : 'none';
+    // Menu LOXAM sur 2 colonnes : seule la dernière carte, si elle est seule sur sa ligne, prend toute la largeur
+    // (2026-12-07 : la carte Commandes, toujours en pleine largeur, laissait un trou à côté de Chiffrage)
+    const lxCartes = [...document.querySelectorAll('#lxmenu-grid .activity-card')];
+    lxCartes.forEach(c => { c.style.gridColumn = ''; });
+    const lxVisibles = lxCartes.filter(c => c.style.display !== 'none');
+    if (lxVisibles.length % 2) lxVisibles[lxVisibles.length - 1].style.gridColumn = '1 / -1';
     const fillTestBtn = document.getElementById('btn-fill-test');
     if (fillTestBtn) fillTestBtn.style.display = isAdmin ? '' : 'none';
 
