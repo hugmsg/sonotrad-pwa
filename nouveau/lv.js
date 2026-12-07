@@ -1,6 +1,22 @@
 // LV / CMR (formulaire, enregistrement, historique, annulation, PDF recto/verso).
 // Méthodes ajoutées à App (défini dans app.js, chargé avant) : contenu déplacé tel quel
 // depuis l'ancien index.html unique (découpage du 2026-10-26).
+
+// Début de la désignation d'une référence du catalogue Stock pour la ligne de LV (2026-12-07, demande de Hugo :
+// seule la réf. était reprise — le code lisait « designation », le catalogue a « description »). Les désignations
+// vont jusqu'à ~400 caractères : on garde ce qui précède la 1re parenthèse ou virgule (pas celle d'un nombre,
+// « 4,15,4 »), puis au plus ~55 caractères coupés sur un mot entier.
+function _lvuDesignationCourte(txt, max = 55) {
+  let s = String(txt || '').replace(/\s+/g, ' ').trim();
+  s = s.split(/\s*\(|,(?!\d)/)[0].trim();
+  if (s.length > max) {
+    const c = s.slice(0, max + 1);
+    const i = c.lastIndexOf(' ');
+    s = (i > 20 ? c.slice(0, i) : s.slice(0, max)).trim();
+  }
+  return s.replace(/[\s\-–,;:.]+$/, '');
+}
+
 Object.assign(App, {
 
   /* ─ LVU ─ */
@@ -233,7 +249,7 @@ Object.assign(App, {
     if (!el) return;
     const q     = (document.getElementById('lvu-stock-search')?.value || '').toLowerCase();
     const items = (S.stockData || []).filter(i =>
-      !q || (i.ref || '').toLowerCase().includes(q) || (i.designation || '').toLowerCase().includes(q)
+      !q || (i.ref || '').toLowerCase().includes(q) || (i.description || '').toLowerCase().includes(q)
     ).slice(0, 80);
     if (!S.stockData || !S.stockData.length) {
       el.innerHTML = '<div style="padding:12px;color:#94A3B8;font-size:13px;">Catalogue Stockage non chargé — accédez d\'abord à l\'activité Stockage</div>';
@@ -268,7 +284,8 @@ Object.assign(App, {
     const rows = [];
     (S.stockData || []).forEach(i => {
       if (!S.lvu.selectedStock.has(i.ref)) return;
-      rows.push({ qte: 1, description: (i.ref ? i.ref + ' - ' : '') + (i.designation || ''), poids: '', note: i.ref || '' });
+      const des = _lvuDesignationCourte(i.description);
+      rows.push({ qte: 1, description: (i.ref || '') + (i.ref && des ? ' - ' : '') + des, poids: '', note: i.ref || '' });
     });
     if (rows.length) { S.lvu.marchandises = rows; this._lvuRenderMarchandises(); }
     document.getElementById('lvu-stock-picker').style.display = 'none';
