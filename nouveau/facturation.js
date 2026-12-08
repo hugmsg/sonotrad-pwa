@@ -69,7 +69,8 @@ Object.assign(App, {
     const m = new Map();
     (((S.lvp && S.lvp.liste) || [])).forEach(v => {
       if (!v.parti_le || v.annulee) return;
-      m.set(this._lvpNum(v.numero), String(v.parti_le).slice(0, 10));
+      const iso = this._faIso(v.parti_le);              // lv_history_supabase renvoie « 29/10/2026 » (corrigé le 08/12 : affiché « 26//2//1 »)
+      if (iso) m.set(this._lvpNum(v.numero), iso);
     });
     return m;
   },
@@ -77,6 +78,8 @@ Object.assign(App, {
   _faIso(v) {
     if (!v) return '';
     if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v).slice(0, 10);
+    const fr = String(v).trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})(?!\d)/);
+    if (fr) return `${fr[3].length === 2 ? '20' + fr[3] : fr[3]}-${fr[2].padStart(2, '0')}-${fr[1].padStart(2, '0')}`;
     const d = new Date(v);
     if (isNaN(d)) return '';
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
