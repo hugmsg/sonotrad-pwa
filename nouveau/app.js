@@ -220,6 +220,7 @@ const App = {
     if (view === 'ot-commandes')  this._cdeCharger();
     if (view === 'chf-liste')     this._chfCharger();
     if (view === 'cmd-recues')    this._cmdCharger();
+    if (view === 'fact-partis')   this._faCharger();
     if (view === 'chf-devis')     this._chfRendreDevis();
     if (view === 'prod-bureau')   this.prodBureauInit();
     if (view.startsWith('stk-'))  this._stkAfficher(view);
@@ -277,8 +278,8 @@ const App = {
     const v      = S.view;
     const onHome = v === 'home';
     // Écrans du socle commun (socle.css) : ils portent leur propre en-tête.
-    document.body.classList.toggle('socle', v.startsWith('ot-') || v.startsWith('chf-') || v.startsWith('cmd-') || v.startsWith('stk-') || v.startsWith('prod-') || v === 'lvu-form');
-    document.body.classList.toggle('pb-plein', v === 'prod-bureau' || v === 'ot-commandes' || v === 'cmd-recues');   // tableau Production : pleine largeur, seul le tableau défile
+    document.body.classList.toggle('socle', v.startsWith('ot-') || v.startsWith('chf-') || v.startsWith('cmd-') || v.startsWith('stk-') || v.startsWith('prod-') || v.startsWith('fact-') || v === 'lvu-form');
+    document.body.classList.toggle('pb-plein', v === 'prod-bureau' || v === 'ot-commandes' || v === 'cmd-recues' || v === 'fact-partis');   // tableau Production : pleine largeur, seul le tableau défile
 
     // ── Nav : cachée sur l'accueil, tabs selon activité ─────────────────
     const nav = document.getElementById('main-nav');
@@ -400,6 +401,8 @@ const App = {
     if (lxChfCard) lxChfCard.style.display = recondOk ? '' : 'none';
     const lxCmdCard = document.getElementById('lxmenu-cmd-card');   // Commandes : admins + LOXAM (expéditions), 2026-12-04
     if (lxCmdCard) lxCmdCard.style.display = isAdmin || acts.includes('loxam') ? '' : 'none';
+    const lxFactCard = document.getElementById('lxmenu-fact-card');   // Partis · Facturation : admins (2026-12-08)
+    if (lxFactCard) lxFactCard.style.display = isAdmin ? '' : 'none';
     // Menu LOXAM sur 2 colonnes : seule la dernière carte, si elle est seule sur sa ligne, prend toute la largeur
     // (2026-12-07 : la carte Commandes, toujours en pleine largeur, laissait un trou à côté de Chiffrage)
     const lxCartes = [...document.querySelectorAll('#lxmenu-grid .activity-card')];

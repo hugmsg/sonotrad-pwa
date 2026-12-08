@@ -309,6 +309,7 @@
     <div class="view" id="view-ot-commandes"><div id="ot-commandes-root"></div></div>
     <!-- VIEW : COMMANDES LOXAM reçues, centre de tri (voir recues.js) -->
     <div class="view" id="view-cmd-recues"><div id="cmd-recues-root"></div></div>
+    <div class="view" id="view-fact-partis"><div id="fact-partis-root"></div></div>
     <!-- VIEWS : CHIFFRAGE, devis avant travaux (voir chiffrage.js) -->
     <div class="view" id="view-chf-liste"><div id="chf-liste-root"></div></div>
     <div class="view" id="view-chf-devis"><div id="chf-devis-root"></div></div>
@@ -537,6 +538,11 @@
             <div class="activity-icon">📥</div>
             <div class="activity-name">Commandes</div>
             <div class="activity-desc">À trier · En cours · À revoir · Terminées</div>
+          </div>
+          <div class="activity-card" id="lxmenu-fact-card" data-ready="true" onclick="App.factOuvrir()" style="display:none;">
+            <div class="activity-icon">🧾</div>
+            <div class="activity-name">Partis · Facturation</div>
+            <div class="activity-desc">Modules partis · à facturer · factures EBP</div>
           </div>
         </div>
       </div>
@@ -1855,6 +1861,7 @@
 <script src="stock_socle.js"></script>
 <script src="chiffrage.js"></script>
 <script src="cmd_hub.js"></script>
+<script src="facturation.js"></script>
 
 <!-- ── MODAL : SAISIE RAPIDE ──────────────────────────────────────────── -->
 <div id="saisie-modal" class="pose-overlay" style="display:none;" onclick="if(event.target===this)App.closeSaisieModal()">

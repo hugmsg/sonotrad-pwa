@@ -1,0 +1,533 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   LOXAM › Partis · Facturation (2026-12-08, demande de Hugo, maquette validée le 08/12)
+
+   Tous les modules partis (Planning, colonne R cochée, depuis 2019) avec leur facture EBP.
+   Statut d'un module :
+     1. décision enregistrée (Supabase facturation_modules, actions fact_*) : facturé (EBP, matrice, saisie),
+        non facturé (motif), ou « à facturer » forcé ;
+     2. sinon règle « pas de facture attendue » (validées par Hugo le 08/12) : Pas d'OT / vente reconnue
+        (_otSansOtDe), vente RBSA·BCBJ·DRCB·Ritchie, module acheté, « RETOUR 24H » sans OT (expédition seule),
+        « VENTE » dans les travaux, Saint-Paterne (0102) sans OT ;
+     3. sinon à facturer : orange à 7 jours du départ, rouge à 15 (départ = date de la LV, sinon fin des travaux).
+   Import (bouton unique) : l'export EBP (« exportebp.xlsx », en fait un CSV Windows-1252 « ; » ; un vrai .xlsx
+   passe aussi) ou l'ancienne matrice (.xlsm, feuille PLANNING, colonne « n° ACS » = n° de facture).
+   Le rattachement facture → module se fait ici : « Code Interne » = code Planning, sinon n° de module (sans le V)
+   et date de facture entre 45 j avant et 150 j après le départ (le plus proche).
+   Droits : admins (actions fact_* dans ADMIN_ACTIONS).
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const FA_ONGLETS = [['afacturer', 'À facturer'], ['facture', 'Facturés'], ['nf', 'Non facturés'], ['tous', 'Tous']];
+const FA_PERIODES = [['30', '30 derniers jours'], ['90', '3 derniers mois'], ['365', '12 derniers mois'], ['annee', 'Cette année'], ['tout', 'Tout (depuis 2019)']];
+const FA_MOTIFS = ['Vente', 'Destruction (pas de MO)', 'Expédition seule', 'Stock CRM', 'Pas d’OT', 'Autre'];
+const FA_ORANGE = 7, FA_ROUGE = 15, FA_PAGE = 200;
+
+Object.assign(App, {
+
+  _faEtat() {
+    S.fa = S.fa || {};
+    const F = S.fa;
+    if (!F.onglet) F.onglet = 'afacturer';
+    if (!F.periode) F.periode = '365';
+    if (F.type === undefined) F.type = '';
+    if (F.q === undefined) F.q = '';
+    if (!F.page) F.page = FA_PAGE;
+    return F;
+  },
+
+  factOuvrir() {
+    if (!this._otAdmin()) { this.toast('⛔ Réservé aux administrateurs'); return; }
+    const F = this._faEtat();
+    try { const m = JSON.parse(localStorage.getItem('snt_fa') || '{}'); ['onglet', 'periode', 'type'].forEach(k => { if (m[k] !== undefined) F[k] = m[k]; }); } catch (e) {}
+    this.go('fact-partis');
+  },
+
+  /* ─ Données ─ */
+
+  async _faCharger(force = false) {
+    const F = this._faEtat();
+    if (F.chargement) return;
+    F.chargement = true;
+    this._faRendre();
+    S.pb = S.pb || { etapes: [], filtre: '', type: '', q: '', replies: {}, fiches: null, fichesChargement: false };
+    const att = [
+      this._otGet({ action: 'fact_liste' }, 90000).then(d => { F.donnees = d; }).catch(e => { this.toast('Facturation indisponible : ' + e.message, 6000); }),
+    ];
+    if (force || !S.archiveLoaded) att.push(this._pbChargerArchive());
+    if (force || (!S.depsLoaded && !S.depsLoading)) att.push(this._pbChargerProduction());
+    if ((force || !S.pb.fiches) && !S.pb.fichesChargement) att.push(this._pbChargerFiches());
+    const L = this._lvpEtat ? this._lvpEtat() : null;
+    if (L && (force || !L.liste) && !L.chargement) att.push(this._lvpChargerListe());
+    await Promise.allSettled(att);
+    F.chargement = false;
+    F.lignes = null;                                  // recalculées au prochain rendu
+    this._faRendre();
+  },
+
+  // Date de départ par n° de LV (liste Supabase des LV, 400 dernières)
+  _faDepartsLv() {
+    const m = new Map();
+    (((S.lvp && S.lvp.liste) || [])).forEach(v => {
+      if (!v.parti_le || v.annulee) return;
+      m.set(this._lvpNum(v.numero), String(v.parti_le).slice(0, 10));
+    });
+    return m;
+  },
+
+  _faIso(v) {
+    if (!v) return '';
+    if (/^\d{4}-\d{2}-\d{2}/.test(String(v))) return String(v).slice(0, 10);
+    const d = new Date(v);
+    if (isNaN(d)) return '';
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  },
+  _faJour(iso) { if (!iso) return null; const [y, m, d] = iso.split('-').map(Number); return new Date(y, m - 1, d); },
+  _faFr(iso) { return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(2, 4) : ''; },
+  _faModNorm(v) { return String(v || '').toUpperCase().replace(/\s/g, '').replace(/^V(?=[0-9A-Z])/, ''); },
+
+  // Règle « pas de facture attendue » (validées par Hugo le 08/12) → motif, sinon ''
+  _faRegle(d, ot) {
+    const so = this._otSansOtDe ? this._otSansOtDe(d.code, d) : null;
+    if (so) return so.motif === 'vente' ? 'Vente' : so.motif === 'epave' ? 'Épave / pièces' : (so.detail || 'Pas d’OT');
+    const ch = String(d.chantier || '').toUpperCase(), mod = String(d.module || '').toUpperCase(), tr = String(d.description || '').toUpperCase();
+    if (/RITCHIE|\bRBSA\b|\bBCBJ\b|\bDRCB\b/.test(ch)) return 'Vente';
+    if (/ACHETE/.test(mod)) return 'Module acheté';
+    if (!ot && /RETOUR 24H/.test(tr)) return 'Expédition seule';
+    if (/VENTE/.test(tr)) return 'Vente';
+    if (!ot && /^0?102\b/.test(ch)) return 'Saint-Paterne sans OT';
+    return '';
+  },
+
+  // Une ligne par module parti
+  _faLignes() {
+    const F = this._faEtat();
+    if (F.lignes) return F.lignes;
+    const auj = new Date(); auj.setHours(0, 0, 0, 0);
+    const dec = new Map(((F.donnees && F.donnees.modules) || []).map(m => [String(m.code).toUpperCase(), m]));
+    const lv = this._faDepartsLv();
+    const fiches = this._pbFichesParCode ? this._pbFichesParCode() : {};
+    F.lignes = (S.archive || []).map((d, i) => {
+      const code = String(d.code || '').toUpperCase();
+      const fin = this._faIso(d.fin);
+      const depart = d.lv ? (lv.get(this._lvpNum(d.lv)) || '') : '';
+      const ref = depart || fin;
+      const jr = this._faJour(ref);
+      const age = jr ? Math.round((auj - jr) / 864e5) : null;
+      const f = fiches[code];
+      const ot = (f && f.statut !== 'annulee' && f.numero_ot) || (this._otExcelDe ? this._otExcelDe(code) : '') || '';
+      const m = dec.get(code) || null;
+      let statut, motif = '', regle = false;
+      if (m && m.statut === 'facture') statut = 'facture';
+      else if (m && m.statut === 'non_facture') { statut = 'nf'; motif = m.motif || ''; }
+      else if (m && m.statut === 'a_facturer') statut = 'afacturer';
+      else {
+        motif = this._faRegle(d, ot);
+        if (motif) { statut = 'nf'; regle = true; } else statut = 'afacturer';
+      }
+      const ancien = statut === 'afacturer' && ref && ref < '2026-01-01';
+      return { i, d, code, fin, depart, ref, age, ot, m, statut, motif, regle, ancien,
+        txt: [code, d.codeModule, d.module, d.chantier, d.lv, ot, d.commande, m && m.numero, m && m.commande, d.description].join(' ').toLowerCase() };
+    });
+    return F.lignes;
+  },
+
+  _faNiveau(l) {
+    if (l.statut !== 'afacturer') return '';
+    if (l.ancien) return 'ancien';
+    if (l.age == null) return 'orange';
+    return l.age >= FA_ROUGE ? 'rouge' : l.age >= FA_ORANGE ? 'orange' : 'recent';
+  },
+
+  _faDansPeriode(l) {
+    const F = this._faEtat();
+    if (F.periode === 'tout') return true;
+    if (!l.ref) return false;
+    if (F.periode === 'annee') return l.ref >= new Date().getFullYear() + '-01-01';
+    return l.age != null && l.age <= Number(F.periode);
+  },
+
+  // À facturer : sans limite de période (un oubli ancien doit rester visible) ; les autres onglets suivent la période.
+  _faFiltrer(toutes) {
+    const F = this._faEtat();
+    const q = F.q.trim().toLowerCase();
+    const l = toutes.filter(x => {
+      if (F.onglet !== 'tous' && x.statut !== F.onglet) return false;
+      if (F.type && String(x.d.module || '') !== F.type) return false;
+      if (q) return x.txt.includes(q);
+      return F.onglet === 'afacturer' || this._faDansPeriode(x);
+    });
+    if (F.onglet === 'afacturer') l.sort((a, b) => (a.ancien - b.ancien) || ((b.age ?? -1) - (a.age ?? -1)));
+    else l.sort((a, b) => (b.ref || '').localeCompare(a.ref || ''));
+    return l;
+  },
+
+  /* ─ Écran ─ */
+
+  _faRendre() {
+    const el = document.getElementById('fact-partis-root');
+    if (!el || S.view !== 'fact-partis') return;
+    const F = this._faEtat();
+    const pret = F.donnees && S.archiveLoaded;
+    const toutes = pret ? this._faLignes() : [];
+    const af = toutes.filter(l => l.statut === 'afacturer' && !l.ancien);
+    const rouge = af.filter(l => this._faNiveau(l) === 'rouge').length;
+    const orange = af.filter(l => this._faNiveau(l) === 'orange').length;
+    const sous = !pret ? 'chargement…' : `${af.length} à facturer` + (rouge ? ` · ${rouge} en retard` : '');
+    _sxGarderDefilement(el);
+    el.innerHTML = `<div class="sx-ecran pb-ecran">
+      ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Partis · Facturation', sousTitre: sous, large: true })}
+      <div class="pb-barre"><div class="pb-barre-in">${pret ? this._faHtmlBarre(toutes, af, rouge, orange) : ''}</div></div>
+      <main class="pb-contenu" id="fa-corps">${pret ? this._faHtmlListe(toutes) : '<div class="sx-chargement">Chargement des modules partis et des factures…</div>'}</main>
+    </div>`;
+  },
+
+  _faHtmlBarre(toutes, af, rouge, orange) {
+    const F = this._faEtat();
+    const n = k => k === 'afacturer' ? toutes.filter(l => l.statut === k).length
+      : toutes.filter(l => (k === 'tous' || l.statut === k) && this._faDansPeriode(l)).length;
+    const debutMois = new Date(); debutMois.setDate(1);
+    const moisIso = this._faIso(debutMois);
+    const facMois = toutes.filter(l => l.statut === 'facture' && l.m && l.m.date && l.m.date >= moisIso);
+    const htMois = facMois.reduce((s, l) => s + (Number(l.m.ht) || 0), 0);
+    const imp = ((F.donnees && F.donnees.imports) || []).find(i => i.genre === 'ebp');
+    const sansMod = ((F.donnees && F.donnees.sans_module) || []).length;
+    const anciens = toutes.filter(l => l.ancien).length;
+    const types = [...new Set(toutes.map(l => String(l.d.module || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+    return `<div class="fa-kpis">
+        <button type="button" class="fa-kpi" onclick="App.factOnglet('afacturer')"><span>À facturer</span><b>${af.length}</b>
+          <span class="fa-kpi-l">${rouge ? `<i class="fa-p fa-p-rouge">${rouge} à ${FA_ROUGE} j et +</i>` : ''}${orange ? `<i class="fa-p fa-p-orange">${orange} de ${FA_ORANGE} à ${FA_ROUGE} j</i>` : ''}${anciens ? `<i class="fa-p fa-p-gris">${anciens} avant 2026</i>` : ''}</span></button>
+        <div class="fa-kpi"><span>Facturés ce mois-ci</span><b>${facMois.length}</b><span>${_cdeEuros(htMois)} HT</span></div>
+        <div class="fa-kpi"><span>Dernier import EBP</span><b class="fa-kpi-date">${imp ? new Date(imp.le).toLocaleDateString('fr-FR') : 'aucun'}</b>
+          <span>${imp ? `${imp.nb_lues} factures · ${imp.nb_nouveaux} modules facturés` : 'Importez l’export EBP'}${sansMod ? ` · <button type="button" class="cd-lien" onclick="App.factSansModule()">${sansMod} sans module</button>` : ''}</span></div>
+      </div>
+      <div class="pb-ligne">
+        <div class="pb-defile" role="group" aria-label="Statut">${FA_ONGLETS.map(([k, nom]) =>
+          `<button type="button" class="pb-onglet" aria-pressed="${F.onglet === k}" onclick="App.factOnglet('${k}')">${nom} <b>${n(k)}</b></button>`).join('')}</div>
+        <span class="cd-espace"></span>
+        <label class="pb-bouton cd-importer" title="Export EBP (exportebp.xlsx) ou ancienne matrice (.xlsm)">Importer l’export EBP…
+          <input type="file" accept=".xlsx,.xls,.xlsm,.csv,.txt" hidden onchange="App.factImporter(this.files[0]);this.value=''"></label>
+        <button type="button" class="pb-bouton" onclick="App._faCharger(true)">Actualiser</button>
+      </div>
+      <div class="pb-ligne">
+        <label class="sx-sr" for="fa-periode">Période de départ</label>
+        <select id="fa-periode" class="fa-select" onchange="App.factPeriode(this.value)" ${F.onglet === 'afacturer' ? 'disabled title="À facturer : toujours sans limite de période"' : ''}>
+          ${FA_PERIODES.map(([k, t]) => `<option value="${k}" ${F.periode === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
+        <label class="sx-sr" for="fa-type">Modèle</label>
+        <select id="fa-type" class="fa-select" onchange="App.factType(this.value)"><option value="">Tous les modèles</option>
+          ${types.map(t => `<option ${F.type === t ? 'selected' : ''}>${_otEsc(t)}</option>`).join('')}</select>
+        <div class="sx-recherche pb-recherche">${_OT_SVG_LOUPE}
+          <label for="fa-q" class="sx-sr">Rechercher</label>
+          <input id="fa-q" type="search" placeholder="Code, n° module, agence, LV, OT, commande, facture…" value="${_otEsc(F.q)}" oninput="App.factRecherche(this.value)">
+        </div>
+      </div>`;
+  },
+
+  _faHtmlListe(toutes) {
+    const F = this._faEtat();
+    const l = this._faFiltrer(toutes);
+    if (!l.length) return `<div class="sx-carte"><div class="sx-vide">${F.q ? 'Aucun module pour cette recherche.' : F.onglet === 'afacturer' ? 'Rien à facturer.' : 'Aucun module pour ces filtres.'}</div></div>`;
+    const part = l.slice(0, F.page);
+    return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' ? ' · les plus anciens d’abord' : ''}</p>
+      <div class="sx-carte cd-tableau-cadre"><table class="cd-tableau fa-tableau">
+      <thead><tr><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Départ</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
+      <tbody>${part.map(x => this._faHtmlLigne(x)).join('')}</tbody></table>
+      ${l.length > part.length ? `<div class="fa-plus"><button type="button" class="sx-btn sx-btn-second" onclick="App.factPlus()">Afficher ${Math.min(FA_PAGE, l.length - part.length)} de plus (${l.length - part.length} restants)</button></div>` : ''}
+      </div>`;
+  },
+
+  _faHtmlStatut(x) {
+    if (x.statut === 'facture') return `<span class="fa-p fa-p-vert">Facturé</span>`;
+    if (x.statut === 'nf') return `<span class="fa-p fa-p-gris" title="${x.regle ? 'Règle automatique — ouvrir pour la changer' : 'Décision enregistrée'}">Non facturé · ${_otEsc(x.motif)}${x.regle ? ' <i>(règle)</i>' : ''}</span>`;
+    const niv = this._faNiveau(x);
+    if (niv === 'ancien') return `<span class="fa-p fa-p-gris">Ancien, à vérifier</span>`;
+    const cls = niv === 'rouge' ? 'fa-p-rouge' : niv === 'orange' ? 'fa-p-orange' : 'fa-p-bleu';
+    return `<span class="fa-p ${cls}">À facturer${x.age != null ? ' · ' + x.age + ' j' : ''}</span>`;
+  },
+
+  _faHtmlLigne(x) {
+    const d = x.d, m = x.m;
+    const fac = m && m.statut === 'facture'
+      ? (m.numero ? `<b class="fa-num">${_otEsc(m.numero)}</b>${m.date ? ` <span class="sx-aide">${this._faFr(this._faIso(m.date))}</span>` : ''}${m.source !== 'ebp' ? ` <span class="sx-aide">· ${m.source === 'matrice' ? 'matrice' : 'saisie'}</span>` : ''}`
+        : '<span class="sx-aide">cochée dans la matrice, sans n°</span>')
+      : '';
+    const dep = x.depart ? this._faFr(x.depart) : x.fin ? `<span class="sx-aide" title="Date de départ inconnue : fin des travaux">≈ ${this._faFr(x.fin)}</span>` : '';
+    return `<tr class="fa-ligne" onclick="App.factModule(${x.i})">
+      <td><b>${_otEsc(x.code)}</b></td><td>${_otEsc(d.codeModule)}</td><td>${_otEsc(d.module)}</td>
+      <td class="fa-ag" title="${_otEsc(d.chantier)}">${_otEsc(d.chantier)}</td>
+      <td>${this._faFr(x.fin)}</td><td>${dep}</td><td>${_otEsc(d.lv)}</td><td>${_otEsc(x.ot)}</td>
+      <td>${_otEsc((m && m.commande) || d.commande || '')}</td><td>${fac}</td>
+      <td class="cd-num">${m && m.ht != null ? _cdeEuros(m.ht) : ''}</td><td>${this._faHtmlStatut(x)}</td></tr>`;
+  },
+
+  factOnglet(k) { const F = this._faEtat(); F.onglet = k; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
+  factPeriode(v) { const F = this._faEtat(); F.periode = v; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
+  factType(v) { const F = this._faEtat(); F.type = v; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
+  factPlus() { this._faEtat().page += FA_PAGE; this._faRendre(); },
+  factRecherche(v) {
+    const F = this._faEtat(); F.q = v; F.page = FA_PAGE;
+    clearTimeout(F.tq);
+    F.tq = setTimeout(() => {
+      const c = document.getElementById('fa-corps');
+      if (c && S.view === 'fact-partis') c.innerHTML = this._faHtmlListe(this._faLignes());
+    }, 200);
+  },
+  _faMemo() { try { const F = this._faEtat(); localStorage.setItem('snt_fa', JSON.stringify({ onglet: F.onglet, periode: F.periode, type: F.type })); } catch (e) {} },
+
+  /* ─ Fiche d'un module ─ */
+
+  factModule(i) {
+    const x = this._faLignes().find(l => l.i === i);
+    if (!x) return;
+    const d = x.d, m = x.m;
+    const ligne = (t, v) => v ? `<div class="fa-dl"><span>${t}</span><b>${v}</b></div>` : '';
+    const voile = document.createElement('div');
+    voile.className = 'sx-voile';
+    voile.innerHTML = `<div class="sx-fenetre fa-fenetre" role="dialog" aria-modal="true" aria-labelledby="fa-m-titre">
+      <h3 id="fa-m-titre">${_otEsc(x.code)} · ${_otEsc(d.codeModule || '')} ${_otEsc(d.module || '')}</h3>
+      <div>${this._faHtmlStatut(x)}</div>
+      <div class="fa-dls">
+        ${ligne('Agence', _otEsc(d.chantier))}${ligne('Travaux', _otEsc(d.description))}
+        ${ligne('Fin travaux', this._faFr(x.fin))}${ligne('Départ', x.depart ? this._faFr(x.depart) + (d.lv ? ' · LV ' + _otEsc(d.lv) : '') : d.lv ? 'LV ' + _otEsc(d.lv) + ' (date inconnue)' : '')}
+        ${ligne('N° OT', _otEsc(x.ot))}${ligne('Commande', _otEsc((m && m.commande) || d.commande || ''))}
+        ${m && m.statut === 'facture' ? ligne('Facture', (m.numero ? _otEsc(m.numero) : 'cochée dans la matrice, sans n°') + (m.date ? ' du ' + this._faFr(this._faIso(m.date)) : '') + (m.ht != null ? ' · ' + _cdeEuros(m.ht) + ' HT' : '')) : ''}
+        ${m ? ligne('Enregistré', `${m.source === 'ebp' ? 'import EBP' : m.source === 'matrice' ? 'reprise de la matrice' : 'à la main'}${m.par ? ' par ' + _otEsc(m.par) : ''}${m.le ? ' le ' + new Date(m.le).toLocaleDateString('fr-FR') : ''}`) : ''}
+      </div>
+      ${x.statut !== 'facture' || (m && m.source === 'saisie') ? `<fieldset class="fa-bloc"><legend>Facturé (saisie à la main)</legend>
+        <div class="fa-champs">
+          <label>N° de facture<input id="fa-num" class="sx-champ" type="text" placeholder="26/00xxx" value="${_otEsc(m && m.statut === 'facture' ? m.numero || '' : '')}"></label>
+          <label>Date<input id="fa-date" class="sx-champ" type="date" value="${_otEsc(m && m.date ? this._faIso(m.date) : '')}"></label>
+          <label>Montant HT<input id="fa-ht" class="sx-champ" type="number" step="0.01" inputmode="decimal" value="${m && m.ht != null && m.statut === 'facture' ? m.ht : ''}"></label>
+        </div>
+        <p class="sx-aide">D’habitude inutile : l’import de l’export EBP le remplit tout seul.</p>
+        <button type="button" class="sx-btn sx-btn-principal" data-fa="facture">Enregistrer la facture</button></fieldset>` : ''}
+      ${x.statut !== 'nf' || x.regle ? `<fieldset class="fa-bloc"><legend>${x.regle ? 'Confirmer ou changer le motif' : 'Ne sera pas facturé'}</legend>
+        <label class="sx-sr" for="fa-motif">Motif</label>
+        <select id="fa-motif" class="sx-champ">${FA_MOTIFS.map(t => `<option ${x.motif === t ? 'selected' : ''}>${_otEsc(t)}</option>`).join('')}${x.regle && !FA_MOTIFS.includes(x.motif) ? `<option selected>${_otEsc(x.motif)}</option>` : ''}</select>
+        <input id="fa-motif-autre" class="sx-champ" type="text" placeholder="Précision (facultatif)">
+        <button type="button" class="sx-btn sx-btn-second" data-fa="non_facture">Enregistrer « ne sera pas facturé »</button></fieldset>` : ''}
+      <div class="sx-fenetre-boutons">
+        ${x.statut === 'nf' && x.regle ? `<button type="button" class="sx-btn sx-btn-discret" data-fa="a_facturer" title="La règle se trompe : le module doit être facturé">Il doit être facturé</button>` : ''}
+        ${m ? `<button type="button" class="sx-btn sx-btn-discret" data-fa="auto" title="Retire la décision enregistrée : le module reprend son statut calculé">Retirer la décision</button>` : ''}
+        <button type="button" class="sx-btn sx-btn-discret" data-fa="fermer">Fermer</button>
+      </div></div>`;
+    const fin = () => { voile.remove(); document.removeEventListener('keydown', esc); };
+    const esc = e => { if (e.key === 'Escape') fin(); };
+    document.addEventListener('keydown', esc);
+    voile.addEventListener('click', async e => {
+      if (e.target === voile) return fin();
+      const b = e.target.closest('[data-fa]');
+      if (!b || b.disabled) return;
+      const a = b.dataset.fa;
+      if (a === 'fermer') return fin();
+      const p = { action: 'fact_maj', code: x.code, statut: a };
+      if (a === 'facture') {
+        p.numero = voile.querySelector('#fa-num').value.trim();
+        p.date = voile.querySelector('#fa-date').value;
+        p.ht = voile.querySelector('#fa-ht').value;
+        if (!p.numero) { this.toast('N° de facture manquant'); return; }
+      }
+      if (a === 'non_facture') {
+        const pr = voile.querySelector('#fa-motif-autre').value.trim();
+        p.motif = voile.querySelector('#fa-motif').value + (pr ? ' — ' + pr : '');
+      }
+      b.disabled = true;
+      try {
+        const r = await this._otPost(p, 30000);
+        this._faMajModule(x.code, r.module);
+        fin();
+        this.toast('✓ Enregistré', 2500);
+      } catch (err) { b.disabled = false; this.toast('Impossible : ' + err.message, 6000); }
+    });
+    document.body.appendChild(voile);
+  },
+
+  _faMajModule(code, mod) {
+    const F = this._faEtat();
+    if (!F.donnees) return;
+    const l = (F.donnees.modules || []).filter(m => String(m.code).toUpperCase() !== code);
+    if (mod) l.push(mod);
+    F.donnees.modules = l;
+    F.lignes = null;
+    this._faRendre();
+  },
+
+  factSansModule() {
+    const F = this._faEtat();
+    const l = (F.donnees && F.donnees.sans_module) || [];
+    const voile = document.createElement('div');
+    voile.className = 'sx-voile';
+    voile.innerHTML = `<div class="sx-fenetre fa-fenetre" role="dialog" aria-modal="true" aria-labelledby="fa-s-titre">
+      <h3 id="fa-s-titre">Factures EBP sans module (${l.length})</h3>
+      <p class="sx-aide">Aucun module parti ne correspond : n° de module absent ou mal saisi dans EBP, ou facture hors LOXAM. Corrigez le n° de module dans EBP puis réimportez l’export.</p>
+      <div class="cd-tableau-cadre fa-liste-courte"><table class="cd-tableau"><thead><tr><th>Facture</th><th>Date</th><th>N° module</th><th>Commande</th><th class="cd-num">HT</th></tr></thead>
+      <tbody>${l.map(f => `<tr><td><b>${_otEsc(f.numero)}</b></td><td>${this._faFr(this._faIso(f.date))}</td><td>${_otEsc(f.module || '—')}</td><td>${_otEsc(f.commande || '—')}</td><td class="cd-num">${f.ht != null ? _cdeEuros(f.ht) : ''}</td></tr>`).join('')}</tbody></table></div>
+      <div class="sx-fenetre-boutons"><button type="button" class="sx-btn sx-btn-discret" data-r="1">Fermer</button></div></div>`;
+    voile.addEventListener('click', e => { if (e.target === voile || e.target.closest('[data-r]')) voile.remove(); });
+    document.body.appendChild(voile);
+  },
+
+  /* ─ Import : export EBP ou ancienne matrice ─ */
+
+  async factImporter(fichier) {
+    if (!fichier) return;
+    if (!S.archiveLoaded) { this.toast('Attendez la fin du chargement des partis'); return; }
+    try {
+      const buf = new Uint8Array(await fichier.arrayBuffer());
+      const zip = buf[0] === 0x50 && buf[1] === 0x4B;          // .xlsx / .xlsm (archive) ; sinon texte CSV
+      if (zip && typeof XLSX === 'undefined') throw new Error('Lecteur Excel non chargé : rechargez la page');
+      if (zip) {
+        const wb = XLSX.read(buf, { type: 'array', bookSheets: true });
+        if (wb.SheetNames.includes('PLANNING') && wb.SheetNames.includes('Historique OT')) return this._faImporterMatrice(buf, fichier.name);
+        const wb2 = XLSX.read(buf, { type: 'array' });
+        const rows = XLSX.utils.sheet_to_json(wb2.Sheets[wb2.SheetNames[0]], { header: 1, raw: false, defval: '' });
+        return this._faImporterEbp(rows, fichier.name);
+      }
+      const texte = new TextDecoder('windows-1252').decode(buf);
+      return this._faImporterEbp(_faCsv(texte), fichier.name);
+    } catch (e) { this.toast('Import impossible : ' + e.message, 7000); }
+  },
+
+  // Lignes EBP → [{numero, date, ht, module, interne, commande, affaire, code}] rattachées
+  _faImporterEbp(rows, nom) {
+    if (!rows.length) throw new Error('Fichier vide');
+    const h = rows[0].map(v => String(v || '').trim().toLowerCase());
+    const col = (re, defaut) => { const i = h.findIndex(t => re.test(t)); return i >= 0 ? i : defaut; };
+    const iNum = col(/n° document|n°document/, 0), iDate = col(/document - date$/, 1), iHt = col(/total brut ht/, 50),
+      iCde = col(/commande du client/, 69), iMod = col(/code module/, 102), iAff = col(/affaire loxam/, 123), iInt = col(/code interne/, 124);
+    if (!/document/.test(h[iNum] || '')) throw new Error('Ce fichier ne ressemble pas à un export EBP (en-tête « Document - N° document » attendu)');
+    const nombre = v => { const n = parseFloat(String(v || '').replace(/\s| /g, '').replace(',', '.')); return isNaN(n) ? null : n; };
+    const date = v => { const s = String(v || '').trim(); let m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/); if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`; m = s.match(/^\d{4}-\d{2}-\d{2}/); return m ? m[0] : ''; };
+    const fac = new Map();
+    rows.slice(1).forEach(r => {
+      const numero = String(r[iNum] || '').trim();
+      if (!numero) return;
+      const module = String(r[iMod] || '').trim(), interne = String(r[iInt] || '').trim().toUpperCase();
+      const k = numero + '|' + module;
+      const f = fac.get(k) || { numero, date: date(r[iDate]), ht: null, module, interne: '', commande: '', affaire: '' };
+      const ht = nombre(r[iHt]);
+      if (ht != null) f.ht = f.ht == null ? ht : Math.max(f.ht, ht);   // total du document, répété sur chaque ligne
+      if (interne) f.interne = interne;
+      if (String(r[iCde] || '').trim()) f.commande = String(r[iCde]).trim();
+      if (String(r[iAff] || '').trim()) f.affaire = String(r[iAff]).trim();
+      fac.set(k, f);
+    });
+    const factures = [...fac.values()].filter(f => f.module || f.interne);   // sans module ni code : hors LOXAM, ignorée
+    const ignorees = fac.size - factures.length;
+    // Modules connus (partis + sur parc) : par code et par n° de module normalisé
+    const lv = this._faDepartsLv();
+    const tous = [...(S.archive || []).map(d => ({ d, parti: true })), ...(S.deps || []).map(d => ({ d, parti: false }))];
+    const parCode = new Map(), parMod = new Map();
+    tous.forEach(t => {
+      const code = String(t.d.code || '').toUpperCase();
+      const ref = (t.d.lv && lv.get(this._lvpNum(t.d.lv))) || this._faIso(t.d.fin) || '';
+      const o = { code, ref, parti: t.parti };
+      parCode.set(code, o);
+      const k = this._faModNorm(t.d.codeModule);
+      if (k) { if (!parMod.has(k)) parMod.set(k, []); parMod.get(k).push(o); }
+    });
+    const dec = new Map(((this._faEtat().donnees && this._faEtat().donnees.modules) || []).map(m => [String(m.code).toUpperCase(), m]));
+    let parInterne = 0, parNumero = 0;
+    factures.forEach(f => {
+      f.code = '';
+      if (f.interne && parCode.has(f.interne)) { f.code = f.interne; parInterne++; return; }
+      const cands = (parMod.get(this._faModNorm(f.module)) || []).filter(o => o.ref && f.date)
+        .map(o => ({ o, ecart: (this._faJour(f.date) - this._faJour(o.ref)) / 864e5 }))
+        .filter(c => c.ecart > -45 && c.ecart < 150)
+        .sort((a, b) => Math.abs(a.ecart) - Math.abs(b.ecart));
+      if (cands.length) { f.code = cands[0].o.code; parNumero++; }
+    });
+    const rattachees = factures.filter(f => f.code);
+    const nouvelles = rattachees.filter(f => { const m = dec.get(f.code); return !m || m.statut !== 'facture' || m.source !== 'ebp'; });
+    const sans = factures.filter(f => !f.code);
+    const voile = document.createElement('div');
+    voile.className = 'sx-voile';
+    voile.innerHTML = `<div class="sx-fenetre fa-fenetre" role="dialog" aria-modal="true" aria-labelledby="fa-i-titre">
+      <h3 id="fa-i-titre">Import de l’export EBP</h3>
+      <p class="sx-aide">${_otEsc(nom)}</p>
+      <div class="fa-res">
+        <div><b>${factures.length}</b>factures LOXAM lues</div>
+        <div><b>${rattachees.length}</b>rattachées à un module <span class="sx-aide">(${parInterne} par code, ${parNumero} par n° de module)</span></div>
+        <div><b>${nouvelles.length}</b>nouveaux modules facturés</div>
+        <div><b>${sans.length}</b>sans module trouvé</div>
+      </div>
+      ${ignorees ? `<p class="sx-aide">${ignorees} facture${ignorees > 1 ? 's' : ''} sans n° de module ni code (hors LOXAM) ignorée${ignorees > 1 ? 's' : ''}.</p>` : ''}
+      ${sans.length ? `<p><b>Sans module :</b> elles restent listées dans l’écran (« sans module ») jusqu’à ce qu’un réimport les rattache.</p>
+        <div class="cd-tableau-cadre fa-liste-courte"><table class="cd-tableau"><tbody>${sans.slice(0, 60).map(f => `<tr><td><b>${_otEsc(f.numero)}</b></td><td>${this._faFr(f.date)}</td><td>module ${_otEsc(f.module || '—')}</td><td>cde ${_otEsc(f.commande || '—')}</td><td class="cd-num">${f.ht != null ? _cdeEuros(f.ht) : ''}</td></tr>`).join('')}</tbody></table></div>` : ''}
+      <div class="sx-fenetre-boutons">
+        <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
+        <button type="button" class="sx-btn sx-btn-principal" data-r="1">Valider l’import</button>
+      </div></div>`;
+    voile.addEventListener('click', async e => {
+      if (e.target === voile) return voile.remove();
+      const b = e.target.closest('[data-r]');
+      if (!b || b.disabled) return;
+      if (b.dataset.r !== '1') return voile.remove();
+      b.disabled = true; b.textContent = 'Envoi…';
+      try {
+        let lues = 0, nouv = 0;
+        for (let i = 0; i < factures.length; i += 800) {
+          const lot = factures.slice(i, i + 800).map(f => ({ numero: f.numero, date: f.date, ht: f.ht == null ? '' : String(f.ht),
+            module: f.module, interne: f.interne, commande: f.commande, affaire: f.affaire, code: f.code }));
+          const r = await this._otPost({ action: 'fact_importer_ebp', lignes: lot, fichier: nom }, 120000);
+          lues += r.lues; nouv += r.nouveaux;
+        }
+        voile.remove();
+        this.toast(`✓ ${lues} factures importées — ${nouv} module${nouv > 1 ? 's' : ''} passé${nouv > 1 ? 's' : ''} « facturé »`, 6000);
+        this._faCharger(false);
+      } catch (err) { b.disabled = false; b.textContent = 'Valider l’import'; this.toast('Import impossible : ' + err.message, 7000); }
+    });
+    document.body.appendChild(voile);
+  },
+
+  // Ancienne matrice : feuille PLANNING, en-têtes en ligne 12 (A « Planning » = code, « n° ACS » = n° de facture, « Fact. » = ok)
+  async _faImporterMatrice(buf, nom) {
+    const wb = XLSX.read(buf, { type: 'array', sheets: ['PLANNING'] });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets.PLANNING, { header: 1, raw: true, defval: null, blankrows: true });
+    const iEnt = rows.findIndex(r => r && String(r[0] || '').trim() === 'Planning' && r.some(v => /ACS/i.test(String(v || ''))));
+    if (iEnt < 0) throw new Error('Feuille PLANNING : ligne d’en-têtes (« Planning », « n° ACS ») introuvable');
+    const ent = rows[iEnt].map(v => String(v || '').trim());
+    const iAcs = ent.findIndex(t => /ACS/i.test(t)), iFact = ent.findIndex(t => /^fact/i.test(t));
+    const iJours = ent.findIndex(t => /^jours$/i.test(t));
+    const iHt = iJours > 0 ? iJours - 1 : -1;                  // montant de l'OT : colonne sans titre avant « Jours »
+    const lignes = [];
+    for (let i = iEnt + 1; i < rows.length; i++) {
+      const r = rows[i] || [];
+      const code = String(r[0] || '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{4,6}$/.test(code)) continue;
+      const numero = r[iAcs] == null ? '' : String(r[iAcs]).trim();
+      const ok = iFact >= 0 && String(r[iFact] || '').trim().toLowerCase() === 'ok';
+      if (!numero && !ok) continue;
+      lignes.push({ code, numero, ht: iHt >= 0 && typeof r[iHt] === 'number' ? String(r[iHt]) : '' });
+    }
+    if (!lignes.length) throw new Error('Aucun n° de facture trouvé dans la colonne « n° ACS »');
+    const avecNum = lignes.filter(l => l.numero).length;
+    const ok = await this._otConfirmer({ titre: 'Reprendre la matrice ?',
+      texte: `${avecNum} modules avec un n° de facture et ${lignes.length - avecNum} cochés « Fact. » sans n°. Ils passent « facturés » ; un module déjà renseigné (EBP, saisie) n’est jamais modifié.`,
+      ok: 'Reprendre' });
+    if (!ok) return;
+    let nouv = 0;
+    for (let i = 0; i < lignes.length; i += 2000) {
+      const r = await this._otPost({ action: 'fact_importer_matrice', lignes: lignes.slice(i, i + 2000), fichier: nom }, 120000);
+      nouv += r.nouveaux;
+    }
+    this.toast(`✓ Matrice reprise : ${nouv} module${nouv > 1 ? 's' : ''} passé${nouv > 1 ? 's' : ''} « facturé »`, 6000);
+    this._faCharger(false);
+  },
+});
+
+// CSV EBP : « ; », guillemets possibles
+function _faCsv(texte) {
+  const lignes = [];
+  texte.split(/\r?\n/).forEach(l => {
+    if (!l.trim()) return;
+    const o = []; let c = '', q = false;
+    for (let i = 0; i < l.length; i++) {
+      const ch = l[i];
+      if (ch === '"') { if (q && l[i + 1] === '"') { c += '"'; i++; } else q = !q; }
+      else if (ch === ';' && !q) { o.push(c); c = ''; }
+      else c += ch;
+    }
+    o.push(c);
+    lignes.push(o);
+  });
+  return lignes;
+}

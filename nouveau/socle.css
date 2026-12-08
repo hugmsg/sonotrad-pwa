@@ -1221,3 +1221,41 @@ button.pb-doc { border: 0; font-family: inherit; cursor: pointer; }
 .ch-force { color: var(--sx-orange); }
 .ch-case-force { border-color: var(--sx-orange); }
 .ch-case-force[aria-pressed="true"] { background: var(--sx-orange); border-color: var(--sx-orange); }
+
+/* ── LOXAM › Partis · Facturation (facturation.js, 2026-12-08) ─────────────── */
+.fa-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 8px; }
+.fa-kpi { background: var(--sx-carte); border: 1px solid var(--sx-bord); border-radius: 12px; padding: 8px 12px; text-align: left;
+  display: flex; flex-direction: column; gap: 2px; font-family: inherit; color: var(--sx-texte); }
+button.fa-kpi { cursor: pointer; }
+.fa-kpi > span { font-size: 12px; color: var(--sx-gris); }
+.fa-kpi b { font-size: 24px; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.fa-kpi b.fa-kpi-date { font-size: 17px; }
+.fa-kpi-l { display: flex; gap: 6px; flex-wrap: wrap; }
+.fa-p { display: inline-block; font-size: 12px; font-weight: 700; font-style: normal; border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
+.fa-p i { font-weight: 500; }
+.fa-p-vert { background: var(--sx-vert-fond); color: var(--sx-vert); }
+.fa-p-orange { background: var(--sx-orange-fond); color: var(--sx-orange); }
+.fa-p-rouge { background: var(--sx-rouge-fond); color: var(--sx-rouge); }
+.fa-p-gris { background: #EEF2F5; color: var(--sx-gris); }
+.fa-p-bleu { background: var(--sx-bleu-clair); color: var(--sx-bleu-fonce); }
+.fa-select { height: 36px; border: 1px solid var(--sx-bord-champ); border-radius: 10px; background: #FFFFFF; padding: 0 8px; font-family: inherit; font-size: 13px; color: var(--sx-texte); }
+.fa-info { margin: 0 0 6px; }
+.fa-tableau td { white-space: nowrap; vertical-align: middle; }
+.fa-tableau .fa-ag { max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+.fa-ligne { cursor: pointer; }
+.fa-ligne:hover td { background: var(--sx-bleu-clair); }
+.fa-num { font-variant-numeric: tabular-nums; }
+.fa-plus { display: flex; justify-content: center; padding: 12px; }
+.fa-fenetre { max-width: 560px; max-height: calc(100vh - 32px); overflow: auto; }
+.fa-dls { display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.fa-dl { display: grid; grid-template-columns: 110px 1fr; gap: 8px; }
+.fa-dl span { color: var(--sx-gris); }
+.fa-dl b { font-weight: 600; }
+.fa-bloc { border: 1px solid var(--sx-bord); border-radius: 12px; padding: 10px 12px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.fa-bloc legend { font-weight: 700; font-size: 14px; padding: 0 4px; }
+.fa-champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+.fa-champs label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--sx-gris); }
+.fa-res { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.fa-res > div { border: 1px solid var(--sx-bord); border-radius: 10px; padding: 8px 10px; font-size: 13px; }
+.fa-res b { display: block; font-size: 22px; }
+.fa-liste-courte { max-height: 220px; overflow: auto; border: 1px solid var(--sx-bord); border-radius: 10px; }
