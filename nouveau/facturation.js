@@ -16,7 +16,8 @@
    Droits : admins (actions fact_* dans ADMIN_ACTIONS).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const FA_ONGLETS = [['afacturer', 'À facturer'], ['facture', 'Facturés'], ['nf', 'Non facturés'], ['tous', 'Tous']];
+const FA_ONGLETS = [['afacturer', 'À facturer'], ['anciens', 'Avant 2026 sans facture'], ['facture', 'Facturés'], ['nf', 'Non facturés'], ['tous', 'Tous']];
+// « À facturer » = partis depuis le 1/1/2026 (même chiffre que le compteur) ; les plus anciens sans facture ont leur onglet (2026-12-08).
 const FA_PERIODES = [['30', '30 derniers jours'], ['90', '3 derniers mois'], ['365', '12 derniers mois'], ['annee', 'Cette année'], ['tout', 'Tout (depuis 2019)']];
 const FA_MOTIFS = ['Vente', 'Destruction (pas de MO)', 'Expédition seule', 'Stock CRM', 'Pas d’OT', 'Autre'];
 const FA_ORANGE = 7, FA_ROUGE = 15, FA_PAGE = 200;
@@ -150,12 +151,14 @@ Object.assign(App, {
     const F = this._faEtat();
     const q = F.q.trim().toLowerCase();
     const l = toutes.filter(x => {
-      if (F.onglet !== 'tous' && x.statut !== F.onglet) return false;
+      if (F.onglet === 'anciens') { if (x.statut !== 'afacturer' || !x.ancien) return false; }
+      else if (F.onglet === 'afacturer') { if (x.statut !== 'afacturer' || x.ancien) return false; }
+      else if (F.onglet !== 'tous' && x.statut !== F.onglet) return false;
       if (F.type && String(x.d.module || '') !== F.type) return false;
       if (q) return x.txt.includes(q);
-      return F.onglet === 'afacturer' || this._faDansPeriode(x);
+      return F.onglet === 'afacturer' || F.onglet === 'anciens' || this._faDansPeriode(x);
     });
-    if (F.onglet === 'afacturer') l.sort((a, b) => (a.ancien - b.ancien) || ((b.age ?? -1) - (a.age ?? -1)));
+    if (F.onglet === 'afacturer' || F.onglet === 'anciens') l.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
     else l.sort((a, b) => (b.ref || '').localeCompare(a.ref || ''));
     return l;
   },
@@ -182,7 +185,7 @@ Object.assign(App, {
 
   _faHtmlBarre(toutes, af, rouge, orange) {
     const F = this._faEtat();
-    const n = k => k === 'afacturer' ? toutes.filter(l => l.statut === k).length
+    const n = k => k === 'afacturer' ? af.length : k === 'anciens' ? toutes.filter(l => l.statut === 'afacturer' && l.ancien).length
       : toutes.filter(l => (k === 'tous' || l.statut === k) && this._faDansPeriode(l)).length;
     const debutMois = new Date(); debutMois.setDate(1);
     const moisIso = this._faIso(debutMois);
@@ -190,11 +193,11 @@ Object.assign(App, {
     const htMois = facMois.reduce((s, l) => s + (Number(l.m.ht) || 0), 0);
     const imp = ((F.donnees && F.donnees.imports) || []).find(i => i.genre === 'ebp');
     const sansMod = ((F.donnees && F.donnees.sans_module) || []).length;
-    const anciens = toutes.filter(l => l.ancien).length;
+    const anciens = toutes.filter(l => l.statut === 'afacturer' && l.ancien).length;
     const types = [...new Set(toutes.map(l => String(l.d.module || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
     return `<div class="fa-kpis">
         <button type="button" class="fa-kpi" onclick="App.factOnglet('afacturer')"><span>À facturer</span><b>${af.length}</b>
-          <span class="fa-kpi-l">${rouge ? `<i class="fa-p fa-p-rouge">${rouge} à ${FA_ROUGE} j et +</i>` : ''}${orange ? `<i class="fa-p fa-p-orange">${orange} de ${FA_ORANGE} à ${FA_ROUGE} j</i>` : ''}${anciens ? `<i class="fa-p fa-p-gris">${anciens} avant 2026</i>` : ''}</span></button>
+          <span class="fa-kpi-l">${rouge ? `<i class="fa-p fa-p-rouge">${rouge} à ${FA_ROUGE} j et +</i>` : ''}${orange ? `<i class="fa-p fa-p-orange">${orange} de ${FA_ORANGE} à ${FA_ROUGE} j</i>` : ''}${anciens ? `<i class="fa-p fa-p-gris">+ ${anciens} avant 2026</i>` : ''}</span></button>
         <div class="fa-kpi"><span>Facturés ce mois-ci</span><b>${facMois.length}</b><span>${_cdeEuros(htMois)} HT</span></div>
         <div class="fa-kpi"><span>Dernier import EBP</span><b class="fa-kpi-date">${imp ? new Date(imp.le).toLocaleDateString('fr-FR') : 'aucun'}</b>
           <span>${imp ? `${imp.nb_lues} factures · ${imp.nb_nouveaux} modules facturés` : 'Importez l’export EBP'}${sansMod ? ` · <button type="button" class="cd-lien" onclick="App.factSansModule()">${sansMod} sans module</button>` : ''}</span></div>
@@ -209,7 +212,7 @@ Object.assign(App, {
       </div>
       <div class="pb-ligne">
         <label class="sx-sr" for="fa-periode">Période de départ</label>
-        <select id="fa-periode" class="fa-select" onchange="App.factPeriode(this.value)" ${F.onglet === 'afacturer' ? 'disabled title="À facturer : toujours sans limite de période"' : ''}>
+        <select id="fa-periode" class="fa-select" onchange="App.factPeriode(this.value)" ${F.onglet === 'afacturer' || F.onglet === 'anciens' ? 'disabled title="Toujours sans limite de période"' : ''}>
           ${FA_PERIODES.map(([k, t]) => `<option value="${k}" ${F.periode === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
         <label class="sx-sr" for="fa-type">Modèle</label>
         <select id="fa-type" class="fa-select" onchange="App.factType(this.value)"><option value="">Tous les modèles</option>
@@ -224,9 +227,9 @@ Object.assign(App, {
   _faHtmlListe(toutes) {
     const F = this._faEtat();
     const l = this._faFiltrer(toutes);
-    if (!l.length) return `<div class="sx-carte"><div class="sx-vide">${F.q ? 'Aucun module pour cette recherche.' : F.onglet === 'afacturer' ? 'Rien à facturer.' : 'Aucun module pour ces filtres.'}</div></div>`;
+    if (!l.length) return `<div class="sx-carte"><div class="sx-vide">${F.q ? 'Aucun module pour cette recherche.' : F.onglet === 'afacturer' || F.onglet === 'anciens' ? 'Rien à facturer.' : 'Aucun module pour ces filtres.'}</div></div>`;
     const part = l.slice(0, F.page);
-    return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' ? ' · les plus anciens d’abord' : ''}</p>
+    return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' || F.onglet === 'anciens' ? ' · les plus anciens d’abord' : ''}</p>
       <div class="sx-carte cd-tableau-cadre"><table class="cd-tableau fa-tableau">
       <thead><tr><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Départ</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
       <tbody>${part.map(x => this._faHtmlLigne(x)).join('')}</tbody></table>
