@@ -388,11 +388,16 @@ const App = {
     if (adminCard) adminCard.style.display = isAdmin ? '' : 'none';
     const annCard = document.getElementById('annuaire-home-card');
     if (annCard) annCard.style.display = isAdmin ? '' : 'none';
+    const acts = S.currentUser?.activites || [];
+    // RH : admins (app complète) et activité « rh » = Consultation RH (2026-12-08 : rh-metal avec l'e-mail
+    // pro, Temps & absences seulement ; la vraie protection est la connexion rh-metal, pas cette tuile).
     const rhCard = document.getElementById('rh-home-card');
-    if (rhCard) rhCard.style.display = isAdmin ? '' : 'none';
+    if (rhCard) rhCard.style.display = isAdmin || acts.includes('rh') ? '' : 'none';
+    const rhDesc = document.getElementById('rh-home-desc'), rhBadge = document.getElementById('rh-home-badge');
+    if (rhDesc) rhDesc.textContent = isAdmin ? 'Pointage, congés, contrats — rh-metal' : 'Présences, heures et congés de l’atelier';
+    if (rhBadge) rhBadge.textContent = isAdmin ? 'Admin' : 'Suivi';
     const recondCard = document.getElementById('recond-home-card');
     // Reconditionnement : carte dans l'activité LOXAM ; sur l'accueil seulement pour qui n'a pas LOXAM.
-    const acts = S.currentUser?.activites || [];
     const recondOk = isAdmin || acts.includes('recond');
     if (recondCard) recondCard.style.display = recondOk && !isAdmin && !acts.includes('loxam') ? '' : 'none';
     const lxRecondCard = document.getElementById('lxmenu-recond-card');
