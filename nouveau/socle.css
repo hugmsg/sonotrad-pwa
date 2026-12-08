@@ -503,9 +503,9 @@ body.socle { background: var(--sx-fond); }
 body.pb-plein .app { max-width: none; }
 body.pb-plein .main-content { overflow: hidden; display: flex; flex-direction: column; }
 /* Tout écran ajouté à « pb-plein » (app.js) doit figurer dans ces deux règles, sinon rien ne défile
-   (oubli de l'écran Commandes, cmd-recues, corrigé le 2026-12-07) */
-body.pb-plein #view-prod-bureau.active, body.pb-plein #view-ot-commandes.active, body.pb-plein #view-cmd-recues.active { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#prod-bureau-root, #ot-commandes-root, #cmd-recues-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+   (oubli de l'écran Commandes, cmd-recues, corrigé le 2026-12-07 ; Partis · Facturation, fact-partis, le 2026-12-08) */
+body.pb-plein #view-prod-bureau.active, body.pb-plein #view-ot-commandes.active, body.pb-plein #view-cmd-recues.active, body.pb-plein #view-fact-partis.active { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#prod-bureau-root, #ot-commandes-root, #cmd-recues-root, #fact-partis-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .pb-ecran { flex: 1; min-height: 0; }
 .pb-ecran .sx-entete { position: static; flex-shrink: 0; }
 .pb-barre { flex-shrink: 0; background: var(--sx-fond); border-bottom: 1px solid var(--sx-bord); }
