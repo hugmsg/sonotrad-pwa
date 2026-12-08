@@ -29,7 +29,7 @@ Object.assign(App, {
     const F = S.fa;
     if (!F.onglet) F.onglet = 'afacturer';
     if (!F.periode) F.periode = '365';
-    if (F.type === undefined) F.type = '';
+    if (!Array.isArray(F.types)) F.types = F.type ? [F.type] : [];   // Modèle : cases à cocher (08/12), avant liste simple F.type
     if (F.q === undefined) F.q = '';
     if (!F.page) F.page = FA_PAGE;
     return F;
@@ -38,7 +38,8 @@ Object.assign(App, {
   factOuvrir() {
     if (!this._otAdmin()) { this.toast('⛔ Réservé aux administrateurs'); return; }
     const F = this._faEtat();
-    try { const m = JSON.parse(localStorage.getItem('snt_fa') || '{}'); ['onglet', 'periode', 'type'].forEach(k => { if (m[k] !== undefined) F[k] = m[k]; }); } catch (e) {}
+    try { const m = JSON.parse(localStorage.getItem('snt_fa') || '{}'); ['onglet', 'periode', 'types'].forEach(k => { if (m[k] !== undefined) F[k] = m[k]; });
+      if (!Array.isArray(m.types) && m.type) F.types = [m.type]; } catch (e) {}
     this.go('fact-partis');
   },
 
@@ -158,7 +159,7 @@ Object.assign(App, {
       if (F.onglet === 'anciens') { if (x.statut !== 'afacturer' || !x.ancien) return false; }
       else if (F.onglet === 'afacturer') { if (x.statut !== 'afacturer' || x.ancien) return false; }
       else if (F.onglet !== 'tous' && x.statut !== F.onglet) return false;
-      if (F.type && String(x.d.module || '') !== F.type) return false;
+      if (F.types.length && !F.types.includes(String(x.d.module || ''))) return false;
       if (q) return x.txt.includes(q);
       return F.onglet === 'afacturer' || F.onglet === 'anciens' || this._faDansPeriode(x);
     });
@@ -218,14 +219,30 @@ Object.assign(App, {
         <label class="sx-sr" for="fa-periode">Période de départ</label>
         <select id="fa-periode" class="fa-select" onchange="App.factPeriode(this.value)" ${F.onglet === 'afacturer' || F.onglet === 'anciens' ? 'disabled title="Toujours sans limite de période"' : ''}>
           ${FA_PERIODES.map(([k, t]) => `<option value="${k}" ${F.periode === k ? 'selected' : ''}>${t}</option>`).join('')}</select>
-        <label class="sx-sr" for="fa-type">Modèle</label>
-        <select id="fa-type" class="fa-select" onchange="App.factType(this.value)"><option value="">Tous les modèles</option>
-          ${types.map(t => `<option ${F.type === t ? 'selected' : ''}>${_otEsc(t)}</option>`).join('')}</select>
+        ${this._faHtmlTypes(toutes, types)}
         <div class="sx-recherche pb-recherche">${_OT_SVG_LOUPE}
           <label for="fa-q" class="sx-sr">Rechercher</label>
           <input id="fa-q" type="search" placeholder="Code, n° module, agence, LV, OT, commande, facture…" value="${_otEsc(F.q)}" oninput="App.factRecherche(this.value)">
         </div>
       </div>`;
+  },
+
+  // Filtre Modèle à cases à cocher (comme le filtre Type de Production) ; totaux selon l'onglet et la période affichés
+  _faHtmlTypes(toutes, types) {
+    const F = this._faEtat(), sel = F.types, n = {};
+    const types0 = F.types; F.types = [];
+    const q0 = F.q; F.q = '';
+    this._faFiltrer(toutes).forEach(l => { const t = String(l.d.module || ''); if (t) n[t] = (n[t] || 0) + 1; });
+    F.types = types0; F.q = q0;
+    const libelle = !sel.length ? 'Tous les modèles' : sel.length === 1 ? sel[0] : sel.length + ' modèles';
+    return `<span class="sx-sr" id="fa-type-lib">Modèle</span>
+      <details class="pb-multi" id="fa-types" ${F.typesOuvert ? 'open' : ''} ontoggle="App.factTypesOuvert(this.open)">
+        <summary class="pb-select fa-select" aria-labelledby="fa-type-lib">${_otEsc(libelle)}</summary>
+        <div class="pb-multi-liste" role="group" aria-label="Modèles">
+          <label class="pb-multi-tous"><input type="checkbox" ${!sel.length ? 'checked' : ''} onchange="App.factTypesTous()"> Tous</label>
+          ${types.map(t => `<label><input type="checkbox" value="${_otEsc(t)}" ${sel.includes(t) ? 'checked' : ''} onchange="App.factTypeCoche(this.value, this.checked)"> <span>${_otEsc(t)}</span> <span class="pb-gris">${n[t] || 0}</span></label>`).join('')}
+        </div>
+      </details>`;
   },
 
   _faHtmlListe(toutes) {
@@ -267,7 +284,24 @@ Object.assign(App, {
 
   factOnglet(k) { const F = this._faEtat(); F.onglet = k; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
   factPeriode(v) { const F = this._faEtat(); F.periode = v; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
-  factType(v) { const F = this._faEtat(); F.type = v; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
+  factTypeCoche(t, on) {
+    const F = this._faEtat(), s = new Set(F.types);
+    if (on) s.add(t); else s.delete(t);
+    F.types = [...s]; F.typesOuvert = true; F.page = FA_PAGE; this._faMemo(); this._faRendre();
+  },
+  factTypesTous() { const F = this._faEtat(); F.types = []; F.typesOuvert = true; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
+  factTypesOuvert(ouvert) {
+    this._faEtat().typesOuvert = ouvert;
+    if (!ouvert || this._faTypesFermer) return;
+    // Clic en dehors ou Échap : la liste se referme (installé une seule fois)
+    this._faTypesFermer = e => {
+      const d = document.getElementById('fa-types');
+      if (!d || !d.open) return;
+      if (e.type === 'keydown' ? e.key === 'Escape' : !d.contains(e.target)) d.open = false;
+    };
+    document.addEventListener('click', this._faTypesFermer);
+    document.addEventListener('keydown', this._faTypesFermer);
+  },
   factPlus() { this._faEtat().page += FA_PAGE; this._faRendre(); },
   factRecherche(v) {
     const F = this._faEtat(); F.q = v; F.page = FA_PAGE;
@@ -277,7 +311,7 @@ Object.assign(App, {
       if (c && S.view === 'fact-partis') c.innerHTML = this._faHtmlListe(this._faLignes());
     }, 200);
   },
-  _faMemo() { try { const F = this._faEtat(); localStorage.setItem('snt_fa', JSON.stringify({ onglet: F.onglet, periode: F.periode, type: F.type })); } catch (e) {} },
+  _faMemo() { try { const F = this._faEtat(); localStorage.setItem('snt_fa', JSON.stringify({ onglet: F.onglet, periode: F.periode, types: F.types })); } catch (e) {} },
 
   /* ─ Fiche d'un module ─ */
 
