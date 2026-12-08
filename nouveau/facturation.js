@@ -95,6 +95,7 @@ Object.assign(App, {
     const ch = String(d.chantier || '').toUpperCase(), mod = String(d.module || '').toUpperCase(), tr = String(d.description || '').toUpperCase();
     if (/RITCHIE|\bRBSA\b|\bBCBJ\b|\bDRCB\b/.test(ch)) return 'Vente';
     if (/ACHETE/.test(mod)) return 'Module acheté';
+    if (/^SNTD\b/.test(ch)) return 'Site SONOTRAD (Javron)';   // modules partis vers SONOTRAD : pas de facture (Hugo, 08/12)
     if (!ot && /RETOUR 24H/.test(tr)) return 'Expédition seule';
     if (/VENTE/.test(tr)) return 'Vente';
     if (!ot && /^0?102\b/.test(ch)) return 'Saint-Paterne sans OT';
