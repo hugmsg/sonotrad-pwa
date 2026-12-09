@@ -221,7 +221,7 @@ Object.assign(App, {
     const sous = !pret ? 'chargement…' : `${af.length} à facturer` + (rouge ? ` · ${rouge} en retard` : '');
     _sxGarderDefilement(el);
     el.innerHTML = `<div class="sx-ecran pb-ecran">
-      ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Partis · Facturation', sousTitre: sous, large: true })}
+      ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Facturation', sousTitre: sous, large: true })}
       <div class="pb-barre"><div class="pb-barre-in">${pret ? this._faHtmlBarre(toutes, af, rouge, orange) : ''}</div></div>
       <main class="pb-contenu" id="fa-corps">${pret ? this._faHtmlListe(toutes) : '<div class="sx-chargement">Chargement des modules partis et des factures…</div>'}</main>
     </div>`;
