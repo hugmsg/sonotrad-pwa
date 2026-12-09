@@ -2,7 +2,7 @@
    LOXAM › Commandes — écran unique (2026-12-04, demande de Hugo : « un seul endroit, ne pas louper d'étape »)
 
    Remplace l'ancien centre de tri (recues.js, vue cmd-recues) : TOUTES les commandes LOXAM, par ÉTAPE et non par type.
-     À trier   : PDF relevés dans Outlook (« Commandes reçues »), Voir / Importer / Ne nous concerne pas / Imprimer.
+     À trier   : PDF relevés dans Outlook (« Commandes reçues »), Voir / Importer / Ne nous concerne pas.
                  L'import (lecture, OCR, contrôle, Vérifier / corriger, Enregistrer) est celui de commandes.js et
                  expeditions.js, affiché ICI (_cdeRendre / _expRendre redirigés quand cet écran est ouvert).
      En cours  : commandes enregistrées qui ont encore une étape — colonne « Reste à faire » :
@@ -14,7 +14,7 @@
      Terminées : recond. exporté dans EBP ; établi exporté ET fiche validée ; expédition : tous les matériels partis.
      Annulées.
    Droits : admins (tout) ; activité LOXAM : expéditions seulement (cde_* et chf_* sont réservés aux admins).
-   Imprimer : un seul PDF avec les bons d'origine des lignes cochées, dans l'ordre affiché (cmd_pdf / rec_pdf + pdf-lib).
+   Imprimer : déplacé le 09/12 dans LOXAM › Facturation (bons des modules facturés, bandeau SONOTRAD n° facture / OT).
    Validé par Hugo le 2026-12-07 : anciennes entrées retirées (onglets Reconditionnement › Commandes et
    Production › Expéditions, qui renvoient ici) et bouton manuel « Commandé » du Chiffrage retiré.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -449,7 +449,6 @@ Object.assign(App, {
       html = `<div class="pb-actions-in">
         <b>${n} PDF sélectionné${n > 1 ? 's' : ''}</b>
         <button type="button" class="pb-action pb-action-etape" ${circuits.size > 1 ? 'disabled title="Reconditionnement et expéditions mélangés : importer par type"' : ''} onclick="App.cmdImporter([...S.cmd.sel])">Importer</button>
-        <button type="button" class="pb-action" onclick="App.cmdImprimer()">Imprimer</button>
         <button type="button" class="pb-action" onclick="App.cmdEcarter([...S.cmd.sel])">Ne nous concerne pas</button>
         <button type="button" class="pb-action pb-action-discret" onclick="App.cmdSelTout(false)">Tout désélectionner</button>
       </div>`;
@@ -458,8 +457,7 @@ Object.assign(App, {
       const nCde = [...C.selL].filter(k => k.startsWith('cde-')).length;
       html = `<div class="pb-actions-in">
         <b>${n} commande${n > 1 ? 's' : ''} sélectionnée${n > 1 ? 's' : ''}</b>
-        <button type="button" class="pb-action pb-action-etape" onclick="App.cmdImprimer()">Imprimer</button>
-        ${nCde && this._cmdPeutCde() ? `<button type="button" class="pb-action" onclick="App.cmdEbp()">Fichier d’import EBP${nCde < n ? ' (' + nCde + ')' : ''}…</button>` : ''}
+        ${nCde && this._cmdPeutCde() ? `<button type="button" class="pb-action pb-action-etape" onclick="App.cmdEbp()">Fichier d’import EBP${nCde < n ? ' (' + nCde + ')' : ''}…</button>` : ''}
         <button type="button" class="pb-action pb-action-discret" onclick="App.cmdSelToutL(false)">Tout désélectionner</button>
       </div>`;
     }
@@ -522,57 +520,4 @@ Object.assign(App, {
     if (S.pb) S.pb.fiches = null;   // fiche ouverte : statut relu au retour
   },
 
-  /* ─ Imprimer : les bons d'origine des lignes cochées, en un seul PDF, dans l'ordre affiché ─ */
-
-  async cmdImprimer() {
-    const C = this._cmdEtat();
-    let morceaux;   // [{ nom, charger: () => base64 }]
-    if (C.onglet === 'trier') {
-      morceaux = this._cmdRecues().slice().sort((a, b) => String(b.recu || '').localeCompare(String(a.recu || '')))
-        .filter(r => C.sel.has(r.id)).map(r => ({ nom: r.objet, charger: () => this._recPdfB64(r.id) }));
-    } else {
-      morceaux = this._cmdFiltrer(this._cmdLignes()).filter(r => C.selL.has(r.cle)).map(r => ({
-        nom: CMD_GENRE_NOM[r.genre] + ' ' + r.numero,
-        charger: () => C.pdfs[r.cle] || (C.pdfs[r.cle] = this._otPost({ action: 'cmd_pdf', type: r.genre === 'exp' ? 'exp' : 'cde', id: r.id }, 90000)
-          .then(x => x.pdf).catch(e => { delete C.pdfs[r.cle]; throw e; })),
-      }));
-    }
-    if (!morceaux.length) return;
-    // Onglet ouvert tout de suite (sinon bloqué comme fenêtre surgissante après l'attente)
-    const fen = window.open('', '_blank');
-    if (fen) fen.document.write('<p style="font:16px sans-serif;padding:24px">Préparation du PDF à imprimer…</p>');
-    const manquants = [];
-    try {
-      await this._cdeLibs();
-      const doc = await window.PDFLib.PDFDocument.create();
-      // Téléchargements en parallèle (6 à la fois : un appel Apps Script prend plusieurs secondes),
-      // assemblage ensuite dans l'ordre affiché.
-      const res = new Array(morceaux.length);
-      let suivant = 0, finis = 0;
-      const ouvrier = async () => {
-        while (suivant < morceaux.length) {
-          const i = suivant++;
-          try { res[i] = { ok: await morceaux[i].charger() }; } catch (e) { res[i] = { err: e }; }
-          this.toast('⏳ PDF ' + (++finis) + ' / ' + morceaux.length + '…', 60000);
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(6, morceaux.length) }, ouvrier));
-      for (let i = 0; i < morceaux.length; i++) {
-        try {
-          if (res[i].err) throw res[i].err;
-          const src = await window.PDFLib.PDFDocument.load(_cdeOctets(res[i].ok), { ignoreEncryption: true });
-          (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
-        } catch (e) { manquants.push(morceaux[i].nom + ' (' + e.message + ')'); }
-      }
-      if (!doc.getPageCount()) throw new Error('aucun PDF disponible');
-      const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
-      if (fen && !fen.closed) fen.location.href = url; else window.open(url, '_blank');
-      setTimeout(() => URL.revokeObjectURL(url), 300000);
-      this.toast('✓ ' + (morceaux.length - manquants.length) + ' bon' + (morceaux.length - manquants.length > 1 ? 's' : '') + ' dans l’onglet ouvert : Ctrl+P pour imprimer'
-        + (manquants.length ? ' — sans : ' + manquants.join(' ; ') : ''), manquants.length ? 10000 : 5000);
-    } catch (e) {
-      if (fen && !fen.closed) fen.close();
-      this.toast('Impression impossible : ' + e.message, 7000);
-    }
-  },
 });

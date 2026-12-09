@@ -37,6 +37,7 @@ Object.assign(App, {
     if (!Array.isArray(F.types)) F.types = F.type ? [F.type] : [];   // Modèle : cases à cocher (08/12), avant liste simple F.type
     if (F.q === undefined) F.q = '';
     if (!F.page) F.page = FA_PAGE;
+    if (!(F.sel instanceof Set)) F.sel = new Set();   // codes cochés pour l'impression des commandes
     return F;
   },
 
@@ -224,7 +225,9 @@ Object.assign(App, {
       ${this._otEntete({ retour: { texte: 'LOXAM', action: "App.go('loxam-menu')" }, titre: 'Facturation', sousTitre: sous, large: true })}
       <div class="pb-barre"><div class="pb-barre-in">${pret ? this._faHtmlBarre(toutes, af, rouge, orange) : ''}</div></div>
       <main class="pb-contenu" id="fa-corps">${pret ? this._faHtmlListe(toutes) : '<div class="sx-chargement">Chargement des modules partis et des factures…</div>'}</main>
+      <div class="pb-actions" id="fa-actions" hidden></div>
     </div>`;
+    this._faMajActions();
   },
 
   _faHtmlBarre(toutes, af, rouge, orange) {
@@ -289,9 +292,11 @@ Object.assign(App, {
     const l = this._faFiltrer(toutes);
     if (!l.length) return `<div class="sx-carte"><div class="sx-vide">${F.q ? 'Aucun module pour cette recherche.' : F.onglet === 'afacturer' || F.onglet === 'anciens' ? 'Rien à facturer.' : 'Aucun module pour ces filtres.'}</div></div>`;
     const part = l.slice(0, F.page);
+    const imprimables = l.filter(x => this._faBons(x).length);
+    const tout = imprimables.length && imprimables.every(x => F.sel.has(x.code));
     return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' || F.onglet === 'anciens' ? ' · les plus anciens d’abord' : ''}</p>
       <div class="sx-carte cd-tableau-cadre"><table class="cd-tableau fa-tableau">
-      <thead><tr><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Parti / parc</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
+      <thead><tr><th class="cd-case">${imprimables.length ? `<input type="checkbox" aria-label="Tout sélectionner" title="Sélectionner les ${imprimables.length} modules qui ont un bon de commande" ${tout ? 'checked' : ''} onclick="event.stopPropagation(); App.factSelTout(this.checked)">` : ''}</th><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Parti / parc</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
       <tbody>${part.map(x => this._faHtmlLigne(x)).join('')}</tbody></table>
       ${l.length > part.length ? `<div class="fa-plus"><button type="button" class="sx-btn sx-btn-second" onclick="App.factPlus()">Afficher ${Math.min(FA_PAGE, l.length - part.length)} de plus (${l.length - part.length} restants)</button></div>` : ''}
       </div>`;
@@ -329,12 +334,127 @@ Object.assign(App, {
       ? (m.numero ? `<b class="fa-num">${_otEsc(m.numero)}</b>${m.date ? ` <span class="sx-aide">${this._faFr(this._faIso(m.date))}</span>` : ''}${m.source !== 'ebp' ? ` <span class="sx-aide">· ${m.source === 'matrice' ? 'matrice' : 'saisie'}</span>` : ''}`
         : '<span class="sx-aide">cochée dans la matrice, sans n°</span>')
       : '';
+    const bons = this._faBons(x);
     return `<tr class="fa-ligne" onclick="App.factModule(${x.i})">
+      <td class="cd-case" onclick="event.stopPropagation()">${bons.length ? `<input type="checkbox" data-id="${_otEsc(x.code)}" aria-label="Sélectionner ${_otEsc(x.code)}" title="Bon de commande ${_otEsc(bons.map(c => c.numero).join(', '))}" ${this._faEtat().sel.has(x.code) ? 'checked' : ''} onclick="App.factSel('${_otEsc(x.code)}', this.checked)">` : ''}</td>
       <td><b>${_otEsc(x.code)}</b></td><td>${_otEsc(d.codeModule)}</td><td>${_otEsc(d.module)}</td>
       <td class="fa-ag" title="${_otEsc(d.chantier)}">${_otEsc(d.chantier)}</td>
       <td>${this._faFr(x.fin)}</td><td>${this._faHtmlOu(x)}</td><td>${_otEsc(d.lv)}</td><td>${_otEsc(x.ot)}</td>
       <td>${this._faHtmlCde(x)}</td><td>${fac}</td>
       <td class="cd-num">${m && m.ht != null ? _cdeEuros(m.ht) : ''}</td><td>${this._faHtmlStatut(x)}</td></tr>`;
+  },
+
+  /* ─ Impression des bons de commande (09/12, déplacée depuis LOXAM › Commandes) ─
+     Les bons d'origine des modules cochés, en un seul PDF, dans l'ordre affiché ; chaque page reçoit en haut
+     un bandeau SONOTRAD avec le n° de facture, le n° d'OT, la commande et le module (page agrandie : rien n'est caché). */
+
+  // Commandes de reconditionnement du module qui ont un PDF : celle de la facture si elle est connue, sinon toutes
+  _faBons(x) {
+    const avec = (x.cde || []).filter(c => c.pdf && c.pdf.id);
+    const num = x.m && x.m.statut === 'facture' && x.m.commande ? String(x.m.commande).trim() : '';
+    const la = num ? avec.filter(c => String(c.numero).trim() === num) : [];
+    return la.length ? la : avec;
+  },
+  factSel(code, on) { const F = this._faEtat(); if (on) F.sel.add(code); else F.sel.delete(code); this._faMajActions(); },
+  factSelTout(on) {
+    const F = this._faEtat();
+    const l = this._faFiltrer(this._faLignes()).filter(x => this._faBons(x).length);
+    l.forEach(x => on ? F.sel.add(x.code) : F.sel.delete(x.code));
+    if (!on) F.sel.clear();
+    this._faRendre();
+  },
+  _faMajActions() {
+    const bar = document.getElementById('fa-actions');
+    if (!bar) return;
+    const n = this._faEtat().sel.size;
+    bar.hidden = !n;
+    bar.innerHTML = n ? `<div class="pb-actions-in">
+        <b>${n} module${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}</b>
+        <button type="button" class="pb-action pb-action-etape" onclick="App.factImprimer()">Imprimer les bons de commande</button>
+        <button type="button" class="pb-action pb-action-discret" onclick="App.factSelTout(false)">Tout désélectionner</button>
+      </div>` : '';
+  },
+
+  async factImprimer() {
+    const F = this._faEtat();
+    const C = S.cmd = S.cmd || {}; C.pdfs = C.pdfs || {};   // mémoire partagée avec l'écran Commandes
+    // Ordre affiché ; modules cochés hors du filtre courant ajoutés à la fin
+    const vus = this._faFiltrer(this._faLignes());
+    const reste = this._faLignes().filter(x => F.sel.has(x.code) && !vus.includes(x));
+    const morceaux = [];
+    vus.filter(x => F.sel.has(x.code)).concat(reste).forEach(x => this._faBons(x).forEach(c => {
+      const cle = 'cde-' + c.id, m = x.m && x.m.statut === 'facture' ? x.m : null;
+      morceaux.push({
+        nom: x.code + ' (cde ' + c.numero + ')',
+        bandeau: [m && m.numero ? 'Facture ' + m.numero + (m.date ? ' du ' + this._faFr(this._faIso(m.date)) : '') : 'Facture : —',
+          'OT ' + (x.ot || c.ot_numero || '—'), 'Cde ' + c.numero, x.code + (x.d.codeModule ? ' · module ' + x.d.codeModule : '')],
+        charger: () => C.pdfs[cle] || (C.pdfs[cle] = this._otPost({ action: 'cmd_pdf', type: 'cde', id: c.id }, 90000)
+          .then(r => r.pdf).catch(e => { delete C.pdfs[cle]; throw e; })),
+      });
+    }));
+    if (!morceaux.length) return this.toast('Aucun bon de commande pour cette sélection');
+    // Onglet ouvert tout de suite (sinon bloqué comme fenêtre surgissante après l'attente)
+    const fen = window.open('', '_blank');
+    if (fen) fen.document.write('<p style="font:16px sans-serif;padding:24px">Préparation du PDF à imprimer…</p>');
+    const manquants = [];
+    try {
+      await this._cdeLibs();
+      const { PDFDocument, StandardFonts, rgb, degrees } = window.PDFLib;
+      // Téléchargements 6 à la fois (un appel Apps Script prend plusieurs secondes), assemblage dans l'ordre
+      const res = new Array(morceaux.length);
+      let suivant = 0, finis = 0;
+      const ouvrier = async () => {
+        while (suivant < morceaux.length) {
+          const i = suivant++;
+          try { res[i] = { ok: await morceaux[i].charger() }; } catch (e) { res[i] = { err: e }; }
+          this.toast('⏳ Bon ' + (++finis) + ' / ' + morceaux.length + '…', 60000);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(6, morceaux.length) }, ouvrier));
+      const doc = await PDFDocument.create();
+      const gras = await doc.embedFont(StandardFonts.HelveticaBold), normal = await doc.embedFont(StandardFonts.Helvetica);
+      const bleu = rgb(12 / 255, 78 / 255, 162 / 255), jaune = rgb(245 / 255, 168 / 255, 0), noir = rgb(0.08, 0.14, 0.2);
+      // Helvetica standard = WinAnsi : tout caractère hors Latin-1 est remplacé (sinon pdf-lib refuse le texte)
+      const net = t => String(t).replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
+      const B = 26;   // hauteur du bandeau (points)
+      for (let i = 0; i < morceaux.length; i++) {
+        try {
+          if (res[i].err) throw res[i].err;
+          const src = await PDFDocument.load(_cdeOctets(res[i].ok), { ignoreEncryption: true });
+          const pages = src.getPages();
+          const emb = await doc.embedPages(pages);
+          pages.forEach((pg, k) => {
+            const e = emb[k], r = ((pg.getRotation().angle % 360) + 360) % 360;
+            const W = r % 180 ? e.height : e.width, H = r % 180 ? e.width : e.height;   // taille affichée
+            const p = doc.addPage([W, H + B]);
+            // page d'origine sous le bandeau, rotation d'affichage reprise
+            const pos = { 0: [0, 0], 90: [0, H], 180: [W, H], 270: [W, 0] }[r] || [0, 0];
+            p.drawPage(e, { x: pos[0], y: pos[1], rotate: degrees(-r) });
+            p.drawRectangle({ x: 0, y: H, width: W, height: B, color: rgb(1, 1, 1) });
+            p.drawRectangle({ x: 0, y: H, width: W, height: 1.5, color: bleu });
+            p.drawRectangle({ x: 14, y: H + 7, width: 3, height: B - 14, color: jaune });
+            p.drawText('SONOTRAD', { x: 22, y: H + 9, size: 11, font: gras, color: bleu });
+            let x = 22 + gras.widthOfTextAtSize('SONOTRAD', 11) + 14;
+            morceaux[i].bandeau.forEach((t, j) => {
+              const txt = net(t), f = j === 0 ? gras : normal, size = 9.5;
+              if (x + f.widthOfTextAtSize(txt, size) > W - 10) return;
+              p.drawText(txt, { x, y: H + 9.5, size, font: f, color: noir });
+              x += f.widthOfTextAtSize(txt, size) + 14;
+            });
+          });
+        } catch (e) { manquants.push(morceaux[i].nom + ' (' + e.message + ')'); }
+      }
+      if (!doc.getPageCount()) throw new Error('aucun bon disponible');
+      const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
+      if (fen && !fen.closed) fen.location.href = url; else window.open(url, '_blank');
+      setTimeout(() => URL.revokeObjectURL(url), 300000);
+      const ok = morceaux.length - manquants.length;
+      this.toast('✓ ' + ok + ' bon' + (ok > 1 ? 's' : '') + ' dans l’onglet ouvert : Ctrl+P pour imprimer'
+        + (manquants.length ? ' — sans : ' + manquants.join(' ; ') : ''), manquants.length ? 10000 : 5000);
+    } catch (e) {
+      if (fen && !fen.closed) fen.close();
+      this.toast('Impression impossible : ' + e.message, 7000);
+    }
   },
 
   factOnglet(k) { const F = this._faEtat(); F.onglet = k; F.page = FA_PAGE; this._faMemo(); this._faRendre(); },
