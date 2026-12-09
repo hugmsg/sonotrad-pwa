@@ -8,7 +8,12 @@
      2. sinon règle « pas de facture attendue » (validées par Hugo le 08/12) : Pas d'OT / vente reconnue
         (_otSansOtDe), vente RBSA·BCBJ·DRCB·Ritchie, module acheté, « RETOUR 24H » sans OT (expédition seule),
         « VENTE » dans les travaux, Saint-Paterne (0102) sans OT ;
-     3. sinon à facturer : orange à 7 jours du départ, rouge à 15 (départ = date de la LV, sinon fin des travaux).
+     3. sinon à facturer : orange à 7 jours, rouge à 15. Sous-état (09/12) : « Attente commande » (OT faite, pas de
+        commande de reconditionnement : jours depuis l'OT), « À facturer » (commande reçue : jours depuis la commande),
+        « OT à faire » (parti sans OT faite : jours depuis le départ = date de la LV, sinon fin des travaux).
+   Depuis le 09/12, les modules encore SUR LE PARC dont l'OT est faite (fiche validée / envoyée, ou OT Excel) sont
+   aussi listés (colonne « Parti / parc ») ; la colonne Commande montre la commande de reconditionnement, plus le
+   n° du Planning (colonne U = ordre d'expédition, trompeur).
    Import (bouton unique) : l'export EBP (« exportebp.xlsx », en fait un CSV Windows-1252 « ; » ; un vrai .xlsx
    passe aussi) ou l'ancienne matrice (.xlsm, feuille PLANNING, colonne « n° ACS » = n° de facture).
    Le rattachement facture → module se fait ici : « Code Interne » = code Planning, sinon n° de module (sans le V)
@@ -57,6 +62,13 @@ Object.assign(App, {
     if (force || !S.archiveLoaded) att.push(this._pbChargerArchive());
     if (force || (!S.depsLoaded && !S.depsLoading)) att.push(this._pbChargerProduction());
     if ((force || !S.pb.fiches) && !S.pb.fichesChargement) att.push(this._pbChargerFiches());
+    // Commandes de reconditionnement reçues (colonne Commande, « attente commande »)
+    S.cde = S.cde || { liste: null, chargement: false, filtre: 'aexporter', q: '', sel: new Set(), imp: null };
+    if ((force || !S.cde.liste) && !S.cde.chargement) {
+      S.cde.chargement = true;
+      att.push(this._otGet({ action: 'cde_liste' }, 60000).then(d => { S.cde.liste = d.commandes || []; })
+        .catch(() => { S.cde.liste = S.cde.liste || []; }).finally(() => { S.cde.chargement = false; }));
+    }
     const L = this._lvpEtat ? this._lvpEtat() : null;
     if (L && (force || !L.liste) && !L.chargement) att.push(this._lvpChargerListe());
     await Promise.allSettled(att);
@@ -103,23 +115,30 @@ Object.assign(App, {
     return '';
   },
 
-  // Une ligne par module parti
+  // Une ligne par module parti + les modules encore sur le parc dont l'OT est faite (09/12, demande de Hugo :
+  // ils attendent la commande de reconditionnement). Le n° du Planning (colonne U = ordre d'expédition) n'est
+  // plus affiché : la colonne Commande montre la commande de reconditionnement reçue (commandes_loxam).
   _faLignes() {
     const F = this._faEtat();
     if (F.lignes) return F.lignes;
     const auj = new Date(); auj.setHours(0, 0, 0, 0);
+    const jours = iso => { const j = this._faJour(iso); return j ? Math.round((auj - j) / 864e5) : null; };
     const dec = new Map(((F.donnees && F.donnees.modules) || []).map(m => [String(m.code).toUpperCase(), m]));
     const lv = this._faDepartsLv();
     const fiches = this._pbFichesParCode ? this._pbFichesParCode() : {};
-    F.lignes = (S.archive || []).map((d, i) => {
+    const cdes = this._pbCdesIndex ? this._pbCdesIndex().parCode : new Map();
+    const ligne = (d, i, parti) => {
       const code = String(d.code || '').toUpperCase();
       const fin = this._faIso(d.fin);
-      const depart = d.lv ? (lv.get(this._lvpNum(d.lv)) || '') : '';
-      const ref = depart || fin;
-      const jr = this._faJour(ref);
-      const age = jr ? Math.round((auj - jr) / 864e5) : null;
+      const depart = parti && d.lv ? (lv.get(this._lvpNum(d.lv)) || '') : '';
       const f = fiches[code];
-      const ot = (f && f.statut !== 'annulee' && f.numero_ot) || (this._otExcelDe ? this._otExcelDe(code) : '') || '';
+      const excel = this._otExcelDe ? this._otExcelDe(code) : '';
+      const ot = (f && f.numero_ot) || excel || '';
+      // OT faite = fiche validée ou envoyée, sinon OT de l'ancienne matrice Excel
+      const otFait = f ? (f.statut === 'validee' || f.statut === 'envoyee') : !!excel;
+      const otLe = f && otFait ? this._faIso(f.envoye_le || f.valide_le) : '';
+      const cde = ((cdes.get(code) || {}).cde || []);
+      const ref = parti ? (depart || fin) : (otLe || fin);
       const m = dec.get(code) || null;
       let statut, motif = '', regle = false;
       if (m && m.statut === 'facture') statut = 'facture';
@@ -129,11 +148,31 @@ Object.assign(App, {
         motif = this._faRegle(d, ot);
         if (motif) { statut = 'nf'; regle = true; } else statut = 'afacturer';
       }
+      // Délai affiché : depuis la commande reçue (à facturer), sinon depuis l'OT faite (attente de commande),
+      // sinon depuis le départ / la fin des travaux (parti sans OT faite)
+      const cdeLe = cde.length ? this._faIso(cde[0].cree_le || cde[0].date_commande) : '';
+      const base = cde.length ? (cdeLe || otLe || ref) : (otLe || ref);
+      const age = jours(base);
+      const attente = statut === 'afacturer' ? (cde.length ? 'cde' : otFait ? 'commande' : 'ot') : '';
       const ancien = statut === 'afacturer' && ref && ref < '2026-01-01';
-      return { i, d, code, fin, depart, ref, age, ot, m, statut, motif, regle, ancien,
-        txt: [code, d.codeModule, d.module, d.chantier, d.lv, ot, d.commande, m && m.numero, m && m.commande, d.description].join(' ').toLowerCase() };
-    });
+      return { i, d, code, parti, fin, depart, ref, age, ot, otFait, otLe, cde, m, statut, motif, regle, ancien, attente,
+        txt: [code, d.codeModule, d.module, d.chantier, d.lv, ot, ...cde.map(c => c.numero), m && m.numero, m && m.commande, d.description,
+          parti ? 'parti' : 'parc'].join(' ').toLowerCase() };
+    };
+    const partis = (S.archive || []).map((d, i) => ligne(d, i, true));
+    const dejaPartis = new Set(partis.map(l => l.code));
+    const n0 = partis.length;
+    const parc = (S.deps || []).map((d, j) => ({ d, i: n0 + j }))
+      .filter(({ d }) => !dejaPartis.has(String(d.code || '').toUpperCase()))
+      .map(({ d, i }) => ligne(d, i, false))
+      .filter(l => l.otFait || l.cde.length || l.m);       // sur le parc : seulement OT faite, commande reçue ou décision
+    F.lignes = partis.concat(parc);
     return F.lignes;
+  },
+
+  _faEtapeParc(d) {
+    const s = d.status || {};
+    return s.termine ? 'terminé' : s.aControler ? 'au contrôle' : s.enCours ? 'à l’atelier' : 'à démarrer';
   },
 
   _faNiveau(l) {
@@ -252,7 +291,7 @@ Object.assign(App, {
     const part = l.slice(0, F.page);
     return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' || F.onglet === 'anciens' ? ' · les plus anciens d’abord' : ''}</p>
       <div class="sx-carte cd-tableau-cadre"><table class="cd-tableau fa-tableau">
-      <thead><tr><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Départ</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
+      <thead><tr><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Parti / parc</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
       <tbody>${part.map(x => this._faHtmlLigne(x)).join('')}</tbody></table>
       ${l.length > part.length ? `<div class="fa-plus"><button type="button" class="sx-btn sx-btn-second" onclick="App.factPlus()">Afficher ${Math.min(FA_PAGE, l.length - part.length)} de plus (${l.length - part.length} restants)</button></div>` : ''}
       </div>`;
@@ -264,7 +303,24 @@ Object.assign(App, {
     const niv = this._faNiveau(x);
     if (niv === 'ancien') return `<span class="fa-p fa-p-gris">Ancien, à vérifier</span>`;
     const cls = niv === 'rouge' ? 'fa-p-rouge' : niv === 'orange' ? 'fa-p-orange' : 'fa-p-bleu';
-    return `<span class="fa-p ${cls}">À facturer${x.age != null ? ' · ' + x.age + ' j' : ''}</span>`;
+    const texte = x.attente === 'commande' ? 'Attente commande' : x.attente === 'ot' ? 'OT à faire' : 'À facturer';
+    const titre = x.attente === 'commande' ? 'OT faite, commande de reconditionnement pas encore reçue — jours depuis l’OT'
+      : x.attente === 'ot' ? 'Parti sans OT faite — jours depuis le départ' : 'Commande reçue — jours depuis la commande';
+    return `<span class="fa-p ${cls}" title="${titre}">${texte}${x.age != null ? ' · ' + x.age + ' j' : ''}</span>`;
+  },
+
+  // « Parti le … » ou « Sur le parc » (+ étape)
+  _faHtmlOu(x) {
+    if (!x.parti) return `<span class="fa-p fa-p-parc" title="Pas encore parti">Sur le parc</span> <span class="sx-aide">${_otEsc(this._faEtapeParc(x.d))}</span>`;
+    return x.depart ? `Parti ${this._faFr(x.depart)}`
+      : `Parti <span class="sx-aide" title="Date de départ inconnue : fin des travaux">≈ ${this._faFr(x.fin)}</span>`;
+  },
+
+  // Commande de reconditionnement : celle de la facture, sinon celle(s) reçue(s), sinon « en attente »
+  _faHtmlCde(x) {
+    if (x.m && x.m.statut === 'facture' && x.m.commande) return _otEsc(x.m.commande);
+    if (x.cde.length) return x.cde.map(c => _otEsc(c.numero)).join(', ');
+    return x.attente === 'commande' ? '<span class="sx-aide">en attente</span>' : '';
   },
 
   _faHtmlLigne(x) {
@@ -273,12 +329,11 @@ Object.assign(App, {
       ? (m.numero ? `<b class="fa-num">${_otEsc(m.numero)}</b>${m.date ? ` <span class="sx-aide">${this._faFr(this._faIso(m.date))}</span>` : ''}${m.source !== 'ebp' ? ` <span class="sx-aide">· ${m.source === 'matrice' ? 'matrice' : 'saisie'}</span>` : ''}`
         : '<span class="sx-aide">cochée dans la matrice, sans n°</span>')
       : '';
-    const dep = x.depart ? this._faFr(x.depart) : x.fin ? `<span class="sx-aide" title="Date de départ inconnue : fin des travaux">≈ ${this._faFr(x.fin)}</span>` : '';
     return `<tr class="fa-ligne" onclick="App.factModule(${x.i})">
       <td><b>${_otEsc(x.code)}</b></td><td>${_otEsc(d.codeModule)}</td><td>${_otEsc(d.module)}</td>
       <td class="fa-ag" title="${_otEsc(d.chantier)}">${_otEsc(d.chantier)}</td>
-      <td>${this._faFr(x.fin)}</td><td>${dep}</td><td>${_otEsc(d.lv)}</td><td>${_otEsc(x.ot)}</td>
-      <td>${_otEsc((m && m.commande) || d.commande || '')}</td><td>${fac}</td>
+      <td>${this._faFr(x.fin)}</td><td>${this._faHtmlOu(x)}</td><td>${_otEsc(d.lv)}</td><td>${_otEsc(x.ot)}</td>
+      <td>${this._faHtmlCde(x)}</td><td>${fac}</td>
       <td class="cd-num">${m && m.ht != null ? _cdeEuros(m.ht) : ''}</td><td>${this._faHtmlStatut(x)}</td></tr>`;
   },
 
@@ -327,8 +382,9 @@ Object.assign(App, {
       <div>${this._faHtmlStatut(x)}</div>
       <div class="fa-dls">
         ${ligne('Agence', _otEsc(d.chantier))}${ligne('Travaux', _otEsc(d.description))}
-        ${ligne('Fin travaux', this._faFr(x.fin))}${ligne('Départ', x.depart ? this._faFr(x.depart) + (d.lv ? ' · LV ' + _otEsc(d.lv) : '') : d.lv ? 'LV ' + _otEsc(d.lv) + ' (date inconnue)' : '')}
-        ${ligne('N° OT', _otEsc(x.ot))}${ligne('Commande', _otEsc((m && m.commande) || d.commande || ''))}
+        ${ligne('Fin travaux', this._faFr(x.fin))}${x.parti ? ligne('Départ', x.depart ? this._faFr(x.depart) + (d.lv ? ' · LV ' + _otEsc(d.lv) : '') : d.lv ? 'LV ' + _otEsc(d.lv) + ' (date inconnue)' : 'date inconnue')
+          : ligne('Où', 'Sur le parc · ' + _otEsc(this._faEtapeParc(d)) + (d.lv ? ' · LV ' + _otEsc(d.lv) : ''))}
+        ${ligne('N° OT', _otEsc(x.ot) + (x.otLe ? ' · faite le ' + this._faFr(x.otLe) : ''))}${ligne('Commande', this._faHtmlCde(x))}
         ${m && m.statut === 'facture' ? ligne('Facture', (m.numero ? _otEsc(m.numero) : 'cochée dans la matrice, sans n°') + (m.date ? ' du ' + this._faFr(this._faIso(m.date)) : '') + (m.ht != null ? ' · ' + _cdeEuros(m.ht) + ' HT' : '')) : ''}
         ${m ? ligne('Enregistré', `${m.source === 'ebp' ? 'import EBP' : m.source === 'matrice' ? 'reprise de la matrice' : 'à la main'}${m.par ? ' par ' + _otEsc(m.par) : ''}${m.le ? ' le ' + new Date(m.le).toLocaleDateString('fr-FR') : ''}`) : ''}
       </div>
