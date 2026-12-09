@@ -545,10 +545,22 @@ Object.assign(App, {
     try {
       await this._cdeLibs();
       const doc = await window.PDFLib.PDFDocument.create();
+      // Téléchargements en parallèle (6 à la fois : un appel Apps Script prend plusieurs secondes),
+      // assemblage ensuite dans l'ordre affiché.
+      const res = new Array(morceaux.length);
+      let suivant = 0, finis = 0;
+      const ouvrier = async () => {
+        while (suivant < morceaux.length) {
+          const i = suivant++;
+          try { res[i] = { ok: await morceaux[i].charger() }; } catch (e) { res[i] = { err: e }; }
+          this.toast('⏳ PDF ' + (++finis) + ' / ' + morceaux.length + '…', 60000);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(6, morceaux.length) }, ouvrier));
       for (let i = 0; i < morceaux.length; i++) {
-        this.toast('⏳ PDF ' + (i + 1) + ' / ' + morceaux.length + '…', 60000);
         try {
-          const src = await window.PDFLib.PDFDocument.load(_cdeOctets(await morceaux[i].charger()), { ignoreEncryption: true });
+          if (res[i].err) throw res[i].err;
+          const src = await window.PDFLib.PDFDocument.load(_cdeOctets(res[i].ok), { ignoreEncryption: true });
           (await doc.copyPages(src, src.getPageIndices())).forEach(p => doc.addPage(p));
         } catch (e) { manquants.push(morceaux[i].nom + ' (' + e.message + ')'); }
       }
