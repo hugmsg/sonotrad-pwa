@@ -1315,3 +1315,10 @@ button.fa-kpi { cursor: pointer; }
 .lot-cand b { color: var(--sx-bleu); font-size: 16px; }
 .lot-cand small { width: 100%; color: var(--sx-gris); }
 .lot-cand:active, .lot-cand:hover { background: var(--sx-bleu-clair); }
+/* Facturation : tri par en-tête (10/12) */
+.fa-th-tri { padding: 0 !important; }
+.fa-th-tri button { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 4px; width: 100%; padding: 8px 10px; cursor: pointer; white-space: nowrap; }
+.fa-th-tri.cd-num button { justify-content: flex-end; }
+.fa-fleche { font-size: 10px; color: #9AA6B5; }
+.fa-th-actif .fa-fleche { color: var(--sx-bleu); font-size: 11px; }
+.fa-th-tri button:hover .fa-fleche { color: var(--sx-bleu); }

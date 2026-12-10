@@ -27,6 +27,23 @@ const FA_PERIODES = [['30', '30 derniers jours'], ['90', '3 derniers mois'], ['3
 const FA_MOTIFS = ['Vente', 'Destruction (pas de MO)', 'Expédition seule', 'Stock CRM', 'Pas d’OT', 'Autre'];
 const FA_ORANGE = 7, FA_ROUGE = 15, FA_PAGE = 200;
 
+// Valeur de tri de chaque colonne (tri par clic sur l'en-tête)
+const FA_TRI = {
+  code: x => x.code,
+  module: x => String(x.d.codeModule || ''),
+  modele: x => String(x.d.module || ''),
+  agence: x => String(x.d.chantier || ''),
+  fin: x => x.fin || '',
+  depart: x => x.parti ? (x.depart || x.fin || '') : '',
+  lv: x => (x.d.lv ? Number(String(x.d.lv).replace(/\D/g, '')) || String(x.d.lv) : ''),
+  ot: x => x.ot || '',
+  cde: x => (x.m && x.m.statut === 'facture' && x.m.commande) || (x.cde[0] && x.cde[0].numero) || '',
+  // n° EBP « 26/00508 » et anciens n° de la matrice « 167005 » : tri par date de facture, puis par n°
+  facture: (x, A) => (x.m && x.m.statut === 'facture' && x.m.numero) ? (A._faIso(x.m.date) || '0000') + ' ' + x.m.numero : '',
+  ht: x => (x.m && x.m.ht != null ? Number(x.m.ht) : ''),
+  statut: x => ({ afacturer: 0, facture: 2, nf: 3 }[x.statut] ?? 4) * 100000 + (x.statut === 'afacturer' ? 99999 - (x.age ?? 0) : 0),
+};
+
 Object.assign(App, {
 
   _faEtat() {
@@ -44,7 +61,7 @@ Object.assign(App, {
   factOuvrir() {
     if (!this._otAdmin()) { this.toast('⛔ Réservé aux administrateurs'); return; }
     const F = this._faEtat();
-    try { const m = JSON.parse(localStorage.getItem('snt_fa') || '{}'); ['onglet', 'periode', 'types'].forEach(k => { if (m[k] !== undefined) F[k] = m[k]; });
+    try { const m = JSON.parse(localStorage.getItem('snt_fa') || '{}'); ['onglet', 'periode', 'types', 'tri'].forEach(k => { if (m[k] !== undefined) F[k] = m[k]; });
       if (!Array.isArray(m.types) && m.type) F.types = [m.type]; } catch (e) {}
     this.go('fact-partis');
   },
@@ -205,7 +222,34 @@ Object.assign(App, {
     });
     if (F.onglet === 'afacturer' || F.onglet === 'anciens') l.sort((a, b) => (b.age ?? -1) - (a.age ?? -1));
     else l.sort((a, b) => (b.ref || '').localeCompare(a.ref || ''));
+    // Tri choisi en cliquant sur un en-tête (10/12, demande de Hugo) ; les cases vides restent en bas
+    const col = F.tri && FA_TRI[F.tri.col];
+    if (col) {
+      const s = F.tri.sens === 'desc' ? -1 : 1;
+      const v = l.map(x => [x, col(x, this)]);
+      v.sort((a, b) => {
+        const va = a[1], vb = b[1], na = va === '' || va == null, nb = vb === '' || vb == null;
+        if (na || nb) return na === nb ? 0 : na ? 1 : -1;
+        return s * (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'fr', { numeric: true }));
+      });
+      return v.map(e => e[0]);
+    }
     return l;
+  },
+
+  // Clic sur un en-tête : croissant, puis décroissant, puis tri d'origine
+  factTri(col) {
+    const F = this._faEtat();
+    F.tri = !F.tri || F.tri.col !== col ? { col, sens: 'asc' } : F.tri.sens === 'asc' ? { col, sens: 'desc' } : null;
+    this._faMemo();
+    const c = document.getElementById('fa-corps');
+    if (c) { c.innerHTML = this._faHtmlListe(this._faLignes()); this._faMajActions(); }
+  },
+
+  _faTh(col, texte, cls = '') {
+    const t = this._faEtat().tri, ici = t && t.col === col;
+    const fl = ici ? (t.sens === 'asc' ? '▲' : '▼') : '↕';
+    return `<th class="fa-th-tri${ici ? ' fa-th-actif' : ''}${cls ? ' ' + cls : ''}" aria-sort="${ici ? (t.sens === 'asc' ? 'ascending' : 'descending') : 'none'}"><button type="button" onclick="App.factTri('${col}')" title="Trier">${texte}<span class="fa-fleche">${fl}</span></button></th>`;
   },
 
   /* ─ Écran ─ */
@@ -294,9 +338,9 @@ Object.assign(App, {
     const part = l.slice(0, F.page);
     const imprimables = l.filter(x => this._faBons(x).length);
     const tout = imprimables.length && imprimables.every(x => F.sel.has(x.code));
-    return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.onglet === 'afacturer' || F.onglet === 'anciens' ? ' · les plus anciens d’abord' : ''}</p>
+    return `<p class="sx-aide fa-info">${l.length.toLocaleString('fr-FR')} module${l.length > 1 ? 's' : ''}${F.q ? ' · recherche sur tout l’historique' : ''}${F.tri ? ' · trié par colonne (cliquer à nouveau sur l’en-tête pour revenir au tri d’origine)' : F.onglet === 'afacturer' || F.onglet === 'anciens' ? ' · les plus anciens d’abord' : ''}</p>
       <div class="sx-carte cd-tableau-cadre"><table class="cd-tableau fa-tableau">
-      <thead><tr><th class="cd-case">${imprimables.length ? `<input type="checkbox" aria-label="Tout sélectionner" title="Sélectionner les ${imprimables.length} modules qui ont un bon de commande" ${tout ? 'checked' : ''} onclick="event.stopPropagation(); App.factSelTout(this.checked)">` : ''}</th><th>Code</th><th>N° module</th><th>Modèle</th><th>Agence</th><th>Fin travaux</th><th>Parti / parc</th><th>LV</th><th>N° OT</th><th>Commande</th><th>Facture</th><th class="cd-num">Montant HT</th><th>Statut</th></tr></thead>
+      <thead><tr><th class="cd-case">${imprimables.length ? `<input type="checkbox" aria-label="Tout sélectionner" title="Sélectionner les ${imprimables.length} modules qui ont un bon de commande" ${tout ? 'checked' : ''} onclick="event.stopPropagation(); App.factSelTout(this.checked)">` : ''}</th>${this._faTh('code', 'Code')}${this._faTh('module', 'N° module')}${this._faTh('modele', 'Modèle')}${this._faTh('agence', 'Agence')}${this._faTh('fin', 'Fin travaux')}${this._faTh('depart', 'Parti / parc')}${this._faTh('lv', 'LV')}${this._faTh('ot', 'N° OT')}${this._faTh('cde', 'Commande')}${this._faTh('facture', 'Facture')}${this._faTh('ht', 'Montant HT', 'cd-num')}${this._faTh('statut', 'Statut')}</tr></thead>
       <tbody>${part.map(x => this._faHtmlLigne(x)).join('')}</tbody></table>
       ${l.length > part.length ? `<div class="fa-plus"><button type="button" class="sx-btn sx-btn-second" onclick="App.factPlus()">Afficher ${Math.min(FA_PAGE, l.length - part.length)} de plus (${l.length - part.length} restants)</button></div>` : ''}
       </div>`;
@@ -509,7 +553,7 @@ Object.assign(App, {
       if (c && S.view === 'fact-partis') c.innerHTML = this._faHtmlListe(this._faLignes());
     }, 200);
   },
-  _faMemo() { try { const F = this._faEtat(); localStorage.setItem('snt_fa', JSON.stringify({ onglet: F.onglet, periode: F.periode, types: F.types })); } catch (e) {} },
+  _faMemo() { try { const F = this._faEtat(); localStorage.setItem('snt_fa', JSON.stringify({ onglet: F.onglet, periode: F.periode, types: F.types, tri: F.tri || null })); } catch (e) {} },
 
   /* ─ Fiche d'un module ─ */
 
