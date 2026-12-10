@@ -386,8 +386,10 @@ Object.assign(App, {
       const cle = 'cde-' + c.id, m = x.m && x.m.statut === 'facture' ? x.m : null;
       morceaux.push({
         nom: x.code + ' (cde ' + c.numero + ')',
-        bandeau: [m && m.numero ? 'Facture ' + m.numero + (m.date ? ' du ' + this._faFr(this._faIso(m.date)) : '') : 'Facture : —',
-          'OT ' + (x.ot || c.ot_numero || '—'), 'Cde ' + c.numero, x.code + (x.d.codeModule ? ' · module ' + x.d.codeModule : '')],
+        facture: m && m.numero ? 'Facture ' + m.numero + (m.date ? ' du ' + this._faFr(this._faIso(m.date)) : '') : 'Facture : —',
+        ot: 'OT ' + (x.ot || c.ot_numero || '—'), cde: 'Cde ' + c.numero,
+        module: (x.d.codeModule ? 'Module ' + x.d.codeModule + ' - ' : '') + x.code,
+        code: x.code, parti: x.parti,
         charger: () => C.pdfs[cle] || (C.pdfs[cle] = this._otPost({ action: 'cmd_pdf', type: 'cde', id: c.id }, 90000)
           .then(r => r.pdf).catch(e => { delete C.pdfs[cle]; throw e; })),
       });
@@ -410,16 +412,24 @@ Object.assign(App, {
           this.toast('⏳ Bon ' + (++finis) + ' / ' + morceaux.length + '…', 60000);
         }
       };
+      // QR code : lien du dossier Drive de chaque module (action drive_link, comme le bouton du code dans Production)
+      const dossiers = C.dossiers = C.dossiers || {};
+      const lienDe = mc => dossiers[mc.code] || (dossiers[mc.code] = _fetchWithTimeout(`${S.apiUrl}?action=drive_link&code=${encodeURIComponent(mc.code)}&source=${mc.parti ? 'archive' : 'production'}`, {}, 30000)
+        .then(r => r.json()).then(d => (d.status === 'ok' && d.lienDrive) || '').catch(() => { delete dossiers[mc.code]; return ''; }));
+      const liens = Promise.all(morceaux.map(lienDe));
       await Promise.all(Array.from({ length: Math.min(6, morceaux.length) }, ouvrier));
+      const qrs = (await liens).map(u => { try { return u ? _qrMatrice(u) : null; } catch (e) { return null; } });
       const doc = await PDFDocument.create();
       const gras = await doc.embedFont(StandardFonts.HelveticaBold), normal = await doc.embedFont(StandardFonts.Helvetica);
       const bleu = rgb(12 / 255, 78 / 255, 162 / 255), jaune = rgb(245 / 255, 168 / 255, 0), noir = rgb(0.08, 0.14, 0.2);
       // Helvetica standard = WinAnsi : tout caractère hors Latin-1 est remplacé (sinon pdf-lib refuse le texte)
       const net = t => String(t).replace(/[’‘]/g, "'").replace(/[–—]/g, '-').replace(/[^\x20-\x7E\xA0-\xFF]/g, '?');
-      const B = 26;   // hauteur du bandeau (points)
+      // Bandeau de 72 pt : textes et QR code à 18 pt du bord au moins (marge que l'imprimante n'imprime pas)
+      const B = 72, Q = 44;
       for (let i = 0; i < morceaux.length; i++) {
         try {
           if (res[i].err) throw res[i].err;
+          const mc = morceaux[i], qr = qrs[i];
           const src = await PDFDocument.load(_cdeOctets(res[i].ok), { ignoreEncryption: true });
           const pages = src.getPages();
           const emb = await doc.embedPages(pages);
@@ -431,16 +441,29 @@ Object.assign(App, {
             const pos = { 0: [0, 0], 90: [0, H], 180: [W, H], 270: [W, 0] }[r] || [0, 0];
             p.drawPage(e, { x: pos[0], y: pos[1], rotate: degrees(-r) });
             p.drawRectangle({ x: 0, y: H, width: W, height: B, color: rgb(1, 1, 1) });
-            p.drawRectangle({ x: 0, y: H, width: W, height: 1.5, color: bleu });
-            p.drawRectangle({ x: 14, y: H + 7, width: 3, height: B - 14, color: jaune });
-            p.drawText('SONOTRAD', { x: 22, y: H + 9, size: 11, font: gras, color: bleu });
-            let x = 22 + gras.widthOfTextAtSize('SONOTRAD', 11) + 14;
-            morceaux[i].bandeau.forEach((t, j) => {
-              const txt = net(t), f = j === 0 ? gras : normal, size = 9.5;
-              if (x + f.widthOfTextAtSize(txt, size) > W - 10) return;
-              p.drawText(txt, { x, y: H + 9.5, size, font: f, color: noir });
-              x += f.widthOfTextAtSize(txt, size) + 14;
-            });
+            p.drawRectangle({ x: 24, y: H + 4, width: W - 48, height: 1.5, color: bleu });
+            // QR code à droite (vecteurs : net à l'impression)
+            let droite = W - 28;
+            if (qr) {
+              const u = Q / qr.taille, x0 = W - 28 - Q, y0 = H + 12;
+              for (let a = 0; a < qr.taille; a++) for (let b = 0; b < qr.taille; b++)
+                if (qr.m[a][b]) p.drawRectangle({ x: x0 + b * u, y: y0 + Q - (a + 1) * u, width: u + 0.05, height: u + 0.05, color: rgb(0, 0, 0) });
+              p.drawText('Dossier', { x: x0 - normal.widthOfTextAtSize('Dossier', 7) - 4, y: y0 + 2, size: 7, font: normal, color: rgb(0.4, 0.45, 0.5) });
+              droite = x0 - 44;
+            }
+            // Ligne 1 : SONOTRAD + facture ; ligne 2 : OT (gras), commande, module - code planning
+            const ecrire = (morceauxTxt, y) => {
+              let x = 34;
+              morceauxTxt.forEach(([t, f, size, couleur]) => {
+                const txt = net(t);
+                if (x + f.widthOfTextAtSize(txt, size) > droite) return;
+                p.drawText(txt, { x, y, size, font: f, color: couleur });
+                x += f.widthOfTextAtSize(txt, size) + 16;
+              });
+            };
+            p.drawRectangle({ x: 24, y: H + 14, width: 3, height: 38, color: jaune });
+            ecrire([['SONOTRAD', gras, 12, bleu], [mc.facture, gras, 11, noir]], H + 38);
+            ecrire([[mc.ot, gras, 10.5, noir], [mc.cde, normal, 10.5, noir], [mc.module, normal, 10.5, noir]], H + 18);
           });
         } catch (e) { manquants.push(morceaux[i].nom + ' (' + e.message + ')'); }
       }
