@@ -221,6 +221,8 @@ const App = {
     if (view === 'chf-liste')     this._chfCharger();
     if (view === 'cmd-recues')    this._cmdCharger();
     if (view === 'fact-partis')   this._faCharger();
+    if (view === 'prod-fiche')    this._fmRendre();
+    if (view === 'prod-lot')      this._lotRendre();
     if (view === 'chf-devis')     this._chfRendreDevis();
     if (view === 'prod-bureau')   this.prodBureauInit();
     if (view.startsWith('stk-'))  this._stkAfficher(view);

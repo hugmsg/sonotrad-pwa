@@ -402,6 +402,7 @@ Object.assign(App, {
           ${this._pbHtmlTypes(types, lignes)}
           <button type="button" class="pb-bouton" aria-pressed="${!!P.desc}" onclick="App.prodTravaux()" title="Afficher ou masquer la description des travaux (Planning, colonne G)">Travaux</button>
           <button type="button" class="pb-bouton" onclick="App.prodActualiser()">Actualiser</button>
+          <button type="button" class="pb-bouton" onclick="App.lotOuvrir()" title="Envoyer d'un coup les photos de départ prises à la suite (plaque en premier)">📷 Photos de départ</button>
           ${this._pbPeutEtape() ? '<button type="button" class="sx-btn sx-btn-principal pb-btn-ajout" onclick="App.prodFenetreAjout()">+ Ajouter<span class="pb-sans-tel"> au Planning</span></button>' : ''}
         </div>
         <div class="pb-filtres">
@@ -1248,6 +1249,7 @@ Object.assign(App, {
   _pbApresEtape() {
     if (S.view === 'prod-bureau') this._pbRendre();
     else if (S.view === 'dep-detail') this._renderDepDetail();
+    else if (S.view === 'prod-fiche') this._fmRendre();
     if (typeof this._renderDepList === 'function' && document.getElementById('dep-list')) { try { this._renderDepList(); } catch (e) { /* liste pas affichée */ } }
   },
 });

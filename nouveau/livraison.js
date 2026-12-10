@@ -190,7 +190,7 @@ Object.assign(App, {
         d.livraisonPrevue = r.reference || '';
         this.toast(`${d.code} : ${_livTexte(n)}`);
         fermer();
-        this._pbRendre();
+        if (S.view === 'prod-fiche') this._fmRendre(); else this._pbRendre();
       } catch (err) {
         this.toast('Enregistrement impossible : ' + err.message, 5000);
         e.target.disabled = false; e.target.textContent = 'Enregistrer';
