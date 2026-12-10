@@ -7,7 +7,7 @@
 
    PHOTOS DE DÉPART PAR LOT — écran « prod-lot » (tablette d'Anaïs) : toutes les photos de la série prises avec
    l'appli photo, dans l'ordre de prise de vue ; la photo de la PLAQUE ouvre un module, les suivantes lui vont
-   jusqu'à la plaque suivante. Modules proposés : sur le parc avec LV ou terminés, et partis depuis FM_JOURS_LOT jours.
+   jusqu'à la plaque suivante. Modules proposés : sur le parc (en cours, terminés, avec LV), et partis depuis FM_JOURS_LOT jours.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 const FM_JOURS_APRES_DEPART = 7;
@@ -289,13 +289,14 @@ Object.assign(App, {
     this.go(r && r !== 'prod-lot' ? r : 'prod-bureau');
   },
 
-  // Modules proposés : sur le parc avec LV / commande ou terminés, partis depuis FM_JOURS_LOT jours (date de départ réelle si connue)
+  // Modules proposés : sur le parc avec LV / commande, terminés, au contrôle ou en atelier, partis depuis FM_JOURS_LOT jours (date de départ réelle si connue)
   _lotCandidats() {
     const vus = new Set(), l = [];
     (S.deps || []).forEach(d => {
       const c = String(d.code || '').toUpperCase();
       if (!c || vus.has(c)) return;
-      if (!(d.lv || d.commande || (d.status && d.status.termine))) return;
+      const s = d.status || {};          // en cours ou terminés : le statut n'est pas toujours à jour au départ (Hugo, 10/12)
+      if (!(d.lv || d.commande || s.termine || s.aControler || s.enCours)) return;
       vus.add(c); l.push({ d, code: c, parti: false, date: '' });
     });
     (S.archive || []).forEach(d => {
