@@ -1025,23 +1025,42 @@ function _sxGarderDefilement(el) {
     });
   });
 }
+// Toujours une réponse : sans elle, une photo que la tablette n'arrive pas à décoder bloquait
+// l'envoi à « 0 / 6 » sans message (227881, 14/12). Délai de 30 s, erreur nommant la photo.
 function _compress(file, maxW = 1200, q = 0.82) {
-  return new Promise(resolve => {
+  return new Promise((resolve, reject) => {
+    const nom = (file && file.name) || 'photo';
     const img = new Image();
     const url = URL.createObjectURL(file);
+    let fini = false;
+    const finir = (err, val) => {
+      if (fini) return; fini = true;
+      clearTimeout(tid); URL.revokeObjectURL(url);
+      img.onload = img.onerror = null;
+      err ? reject(new Error(err)) : resolve(val);
+    };
+    const tid = setTimeout(() => finir('photo « ' + nom + ' » impossible à préparer (trop lourde ou illisible) — retirez-la puis réessayez'), 30000);
     img.onload = () => {
-      let { width: w, height: h } = img;
-      if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      c.getContext('2d').drawImage(img, 0, 0, w, h);
-      URL.revokeObjectURL(url);
-      resolve(c.toDataURL('image/jpeg', q));
+      try {
+        let { width: w, height: h } = img;
+        if (!w || !h) throw new Error('vide');
+        if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        const d = c.toDataURL('image/jpeg', q);
+        if (!d || d.length < 1000) throw new Error('vide');
+        finir(null, d);
+      } catch (e) {
+        finir('photo « ' + nom + ' » impossible à préparer — retirez-la puis réessayez');
+      }
     };
     img.onerror = () => {
-      URL.revokeObjectURL(url);
+      // Format non décodé (HEIC…) : fichier d'origine, s'il reste raisonnable
+      if (file.size > 3 * 1024 * 1024) return finir('photo « ' + nom + ' » illisible par la tablette — retirez-la puis réessayez');
       const fr = new FileReader();
-      fr.onload = e => resolve(e.target.result);
+      fr.onload = e => finir(null, e.target.result);
+      fr.onerror = () => finir('photo « ' + nom + ' » illisible — retirez-la puis réessayez');
       fr.readAsDataURL(file);
     };
     img.src = url;

@@ -204,7 +204,7 @@ Object.assign(App, {
       corps = `<p class="sx-aide">Module parti ${age != null ? 'depuis ' + age + ' jours' : ''} : l’ajout se fait depuis l’écran « Photos de départ par lot » (3 mois).</p>
         <button type="button" class="sx-btn sx-btn-second sx-btn-plein" onclick="App.lotOuvrir()">Photos de départ par lot</button>`;
     } else {
-      corps = `${n ? `<div class="fm-vignettes">${F.photos.map((p, i) => `<div class="fm-vignette"><img src="${p.url}" alt="">${E ? '' : `<button type="button" aria-label="Retirer" onclick="App.fmRetirerPhoto(${i})">✕</button>`}</div>`).join('')}</div>` : ''}
+      corps = `${n ? `<div class="fm-vignettes">${F.photos.map((p, i) => `<div class="fm-vignette"><img src="${p.url}" alt="">${E && !E.erreur ? '' : `<button type="button" aria-label="Retirer" onclick="App.fmRetirerPhoto(${i})">✕</button>`}</div>`).join('')}</div>` : ''}
         ${E ? `<div class="fm-progres"><div style="width:${Math.round(100 * E.faites / E.total)}%"></div></div><p class="sx-aide">${E.erreur ? '⚠ ' + _otEsc(E.erreur) : 'Envoi ' + E.faites + ' / ' + E.total + '…'}</p>` : ''}
         <input type="file" id="fm-photo-input" accept="image/*" multiple hidden onchange="App.fmAjouterPhotos(this.files); this.value=''">
         <div class="fm-boutons">
@@ -226,7 +226,7 @@ Object.assign(App, {
     this._fmRendre();
   },
   fmRetirerPhoto(i) {
-    const F = S.fm; if (!F || F.envoi) return;
+    const F = S.fm; if (!F || (F.envoi && !F.envoi.erreur)) return;
     const p = F.photos.splice(i, 1)[0];
     if (p) URL.revokeObjectURL(p.url);
     this._fmRendre();
@@ -256,7 +256,8 @@ Object.assign(App, {
     const par = S.currentUser ? `${S.currentUser.prenom || ''} ${S.currentUser.nom || ''}`.trim() : '';
     for (let i = 0; i < files.length; i += FM_PAQUET) {
       const paquet = files.slice(i, i + FM_PAQUET);
-      const photos = await Promise.all(paquet.map(f => _compress(f, 1200, 0.82)));
+      const photos = [];   // une à la fois : 4 grosses photos décodées ensemble saturent la mémoire de la tablette
+      for (const f of paquet) photos.push(await _compress(f, 1200, 0.82));
       const r = await _post(S.apiUrl, { action: 'departure_photo', code, photos, lot, debut: rang0 + i, saisie_par: par }, 120000);
       if (!r || r.status !== 'ok') throw new Error((r && r.error) || 'envoi refusé');
       if (r.photosCount < photos.length) throw new Error(r.photosCount + ' photo(s) enregistrée(s) sur ' + photos.length);
