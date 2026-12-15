@@ -1039,7 +1039,7 @@ function _compress(file, maxW = 1200, q = 0.82) {
       img.onload = img.onerror = null;
       err ? reject(new Error(err)) : resolve(val);
     };
-    const tid = setTimeout(() => finir('photo « ' + nom + ' » impossible à préparer (trop lourde ou illisible) — retirez-la puis réessayez'), 30000);
+    const tid = setTimeout(() => finir('photo « ' + nom + ' » impossible à préparer (trop lourde ou illisible)'), 30000);
     img.onload = () => {
       try {
         let { width: w, height: h } = img;
@@ -1052,15 +1052,15 @@ function _compress(file, maxW = 1200, q = 0.82) {
         if (!d || d.length < 1000) throw new Error('vide');
         finir(null, d);
       } catch (e) {
-        finir('photo « ' + nom + ' » impossible à préparer — retirez-la puis réessayez');
+        finir('photo « ' + nom + ' » impossible à préparer');
       }
     };
     img.onerror = () => {
       // Format non décodé (HEIC…) : fichier d'origine, s'il reste raisonnable
-      if (file.size > 3 * 1024 * 1024) return finir('photo « ' + nom + ' » illisible par la tablette — retirez-la puis réessayez');
+      if (file.size > 3 * 1024 * 1024) return finir('photo « ' + nom + ' » illisible par la tablette');
       const fr = new FileReader();
       fr.onload = e => finir(null, e.target.result);
-      fr.onerror = () => finir('photo « ' + nom + ' » illisible — retirez-la puis réessayez');
+      fr.onerror = () => finir('photo « ' + nom + ' » illisible');
       fr.readAsDataURL(file);
     };
     img.src = url;

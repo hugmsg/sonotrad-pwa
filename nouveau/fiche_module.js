@@ -197,19 +197,20 @@ Object.assign(App, {
     const F = S.fm, log = (S.depPhotosLog || {})[F.code];
     const age = F.parti ? this._fmJours(depart) : null;
     const ouvert = !F.parti || (age != null && age <= FM_JOURS_APRES_DEPART);
-    const n = F.photos.length, E = F.envoi;
+    const n = F.photos.length, E = F.envoi, P = F.prep;
     const deja = log && log.count ? `${log.count} photo${log.count > 1 ? 's' : ''} enregistrée${log.count > 1 ? 's' : ''}${log.date ? ' · dernier envoi le ' + _fmtDateFR(log.date) : ''}` : 'Aucune photo de départ enregistrée';
     let corps;
     if (!ouvert) {
       corps = `<p class="sx-aide">Module parti ${age != null ? 'depuis ' + age + ' jours' : ''} : l’ajout se fait depuis l’écran « Photos de départ par lot » (3 mois).</p>
         <button type="button" class="sx-btn sx-btn-second sx-btn-plein" onclick="App.lotOuvrir()">Photos de départ par lot</button>`;
     } else {
-      corps = `${n ? `<div class="fm-vignettes">${F.photos.map((p, i) => `<div class="fm-vignette"><img src="${p.url}" alt="">${E && !E.erreur ? '' : `<button type="button" aria-label="Retirer" onclick="App.fmRetirerPhoto(${i})">✕</button>`}</div>`).join('')}</div>` : ''}
+      corps = `${n ? `<div class="fm-vignettes">${F.photos.map((p, i) => `<div class="fm-vignette"><img src="${p.url}" alt="">${P || (E && !E.erreur) ? '' : `<button type="button" aria-label="Retirer" onclick="App.fmRetirerPhoto(${i})">✕</button>`}</div>`).join('')}</div>` : ''}
         ${E ? `<div class="fm-progres"><div style="width:${Math.round(100 * E.faites / E.total)}%"></div></div><p class="sx-aide">${E.erreur ? '⚠ ' + _otEsc(E.erreur) : 'Envoi ' + E.faites + ' / ' + E.total + '…'}</p>` : ''}
-        <input type="file" id="fm-photo-input" accept="image/*" multiple hidden onchange="App.fmAjouterPhotos(this.files); this.value=''">
+        ${_fmHtmlPrep(P, F.refus)}
+        <input type="file" id="fm-photo-input" accept="image/*" multiple hidden onchange="App.fmAjouterPhotos(this.files)">
         <div class="fm-boutons">
-          <button type="button" class="sx-btn sx-btn-second" ${E && !E.erreur ? 'disabled' : ''} onclick="document.getElementById('fm-photo-input').click()">📷 Prendre ou choisir des photos</button>
-          ${n ? `<button type="button" class="sx-btn sx-btn-principal" ${E && !E.erreur ? 'disabled' : ''} onclick="App.fmEnvoyer()">${E && E.erreur ? 'Réessayer' : 'Envoyer ' + n + ' photo' + (n > 1 ? 's' : '')}</button>` : ''}
+          <button type="button" class="sx-btn sx-btn-second" ${P || (E && !E.erreur) ? 'disabled' : ''} onclick="document.getElementById('fm-photo-input').click()">📷 Prendre ou choisir des photos</button>
+          ${n ? `<button type="button" class="sx-btn sx-btn-principal" ${P || (E && !E.erreur) ? 'disabled' : ''} onclick="App.fmEnvoyer()">${E && E.erreur ? 'Réessayer' : 'Envoyer ' + n + ' photo' + (n > 1 ? 's' : '')}</button>` : ''}
         </div>
         ${F.parti ? `<p class="sx-aide">Module parti : ${FM_JOURS_APRES_DEPART - age > 0 ? 'encore ' + (FM_JOURS_APRES_DEPART - age) + ' jour' + (FM_JOURS_APRES_DEPART - age > 1 ? 's' : '') : 'dernier jour'} pour ajouter des photos ici.</p>` : ''}
         <p class="sx-aide">Beaucoup de photos pour plusieurs modules ? <button type="button" class="fm-lien" onclick="App.lotOuvrir()">Photos de départ par lot</button></p>`;
@@ -218,27 +219,37 @@ Object.assign(App, {
       <p class="fm-deja ${log && log.count ? 'fm-deja-ok' : ''}">${deja}</p>${corps}</div></section>`;
   },
 
-  fmAjouterPhotos(files) {
-    const F = S.fm; if (!F) return;
-    [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name))
-      .forEach(f => F.photos.push({ file: f, url: URL.createObjectURL(f) }));
-    F.envoi = null;
-    this._fmRendre();
+  // Photos réduites dès le choix, une à la fois : l'écran ne garde et n'affiche jamais les originaux (la tablette saturait
+  // et l'envoi de plusieurs photos ne passait plus, v156 à v158 ; l'ancienne fiche faisait déjà ainsi).
+  async fmAjouterPhotos(files) {
+    const F = S.fm; if (!F || F.prep) return;
+    const l = _fmImages(files);
+    if (!l.length) return;
+    F.envoi = null; F.refus = [];
+    const P = F.prep = { n: 0, total: l.length };
+    const rendre = () => { if (S.fm === F && S.view === 'prod-fiche') this._fmRendre(); };
+    rendre();
+    try {
+      for (const f of l) {
+        try { F.photos.push(await _fmPreparer(f)); } catch (e) { F.refus.push(e.message); }
+        P.n++; rendre();
+      }
+    } finally { F.prep = null; rendre(); }
   },
   fmRetirerPhoto(i) {
-    const F = S.fm; if (!F || (F.envoi && !F.envoi.erreur)) return;
+    const F = S.fm; if (!F || F.prep || (F.envoi && !F.envoi.erreur)) return;
     const p = F.photos.splice(i, 1)[0];
     if (p) URL.revokeObjectURL(p.url);
     this._fmRendre();
   },
 
   async fmEnvoyer() {
-    const F = S.fm; if (!F || !F.photos.length) return;
+    const F = S.fm; if (!F || F.prep || !F.photos.length) return;
     // E.base = photos déjà envoyées dans ce lot (reprise après coupure : la numérotation continue)
     const E = F.envoi = F.envoi && F.envoi.erreur ? Object.assign(F.envoi, { erreur: '', total: F.photos.length, faites: 0 }) : { total: F.photos.length, faites: 0, base: 0, lot: _fmLot() };
     this._fmRendre();
     try {
-      await this._fmEnvoyerPhotos(F.code, F.photos.map(p => p.file), E.lot, E.base, k => { E.faites = k - E.base; if (S.fm === F) this._fmRendre(); });
+      await this._fmEnvoyerPhotos(F.code, F.photos.map(p => p.data), E.lot, E.base, k => { E.faites = k - E.base; if (S.fm === F) this._fmRendre(); });
       F.photos.forEach(p => URL.revokeObjectURL(p.url));
       const n = E.base + E.total;
       F.photos = []; F.envoi = null;
@@ -251,19 +262,17 @@ Object.assign(App, {
     if (S.fm === F) this._fmRendre();
   },
 
-  // Envoi par paquets de FM_PAQUET : compression au moment de l'envoi (mémoire de la tablette), noms suivis côté serveur
-  async _fmEnvoyerPhotos(code, files, lot, rang0, progres) {
+  // Envoi par paquets de FM_PAQUET photos déjà réduites (data URL), noms suivis côté serveur
+  async _fmEnvoyerPhotos(code, datas, lot, rang0, progres) {
     const par = S.currentUser ? `${S.currentUser.prenom || ''} ${S.currentUser.nom || ''}`.trim() : '';
-    for (let i = 0; i < files.length; i += FM_PAQUET) {
-      const paquet = files.slice(i, i + FM_PAQUET);
-      const photos = [];   // une à la fois : 4 grosses photos décodées ensemble saturent la mémoire de la tablette
-      for (const f of paquet) photos.push(await _compress(f, 1200, 0.82));
+    for (let i = 0; i < datas.length; i += FM_PAQUET) {
+      const photos = datas.slice(i, i + FM_PAQUET);
       const r = await _post(S.apiUrl, { action: 'departure_photo', code, photos, lot, debut: rang0 + i, saisie_par: par }, 120000);
       if (!r || r.status !== 'ok') throw new Error((r && r.error) || 'envoi refusé');
       if (r.photosCount < photos.length) throw new Error(r.photosCount + ' photo(s) enregistrée(s) sur ' + photos.length);
       S.depPhotosLog = S.depPhotosLog || {};
       if (r.logEntry) S.depPhotosLog[code] = r.logEntry;
-      progres(rang0 + i + paquet.length);
+      progres(rang0 + i + photos.length);
     }
   },
 
@@ -275,7 +284,7 @@ Object.assign(App, {
   /* ═════════════ PHOTOS DE DÉPART PAR LOT ═════════════ */
 
   lotOuvrir() {
-    S.lot = S.lot && S.lot.photos.length ? S.lot : { photos: [], debuts: {}, exclues: {}, envoi: null, retour: S.view === 'prod-lot' ? 'prod-bureau' : S.view };
+    S.lot = S.lot && (S.lot.photos.length || S.lot.prep) ? S.lot : { photos: [], debuts: {}, exclues: {}, envoi: null, retour: S.view === 'prod-lot' ? 'prod-bureau' : S.view };
     this.go('prod-lot');
     const attentes = [];
     if (!S.depsLoaded && !S.depsLoading && this._pbChargerProduction) attentes.push(this._pbChargerProduction());
@@ -324,7 +333,7 @@ Object.assign(App, {
   _lotRendre() {
     const el = document.getElementById('prod-lot-root');
     if (!el || S.view !== 'prod-lot') return;
-    const L = S.lot, E = L.envoi;
+    const L = S.lot, E = L.envoi, P = L.prep;
     const groupes = this._lotGroupes(), nb = groupes.reduce((s, x) => s + x.idx.length, 0);
     const charge = S.depsLoaded && S.archiveLoaded;
     // couleur de groupe et code par photo
@@ -336,18 +345,19 @@ Object.assign(App, {
       ${this._otEntete({ retour: { texte: 'Retour', action: 'App.lotRetour()' }, titre: 'Photos de départ par lot',
         sousTitre: L.photos.length ? L.photos.length + ' photos · ' + groupes.length + ' module' + (groupes.length > 1 ? 's' : '') : 'tablette : photos prises à la suite' })}
       <main class="sx-contenu fm-contenu">
-        <input type="file" id="lot-input" accept="image/*" multiple hidden onchange="App.lotAjouter(this.files); this.value=''">
+        <input type="file" id="lot-input" accept="image/*" multiple hidden onchange="App.lotAjouter(this.files)">
+        ${_fmHtmlPrep(P, L.refus)}
         ${!L.photos.length ? `<div class="sx-carte sx-carte-pad lot-aide">
             <p><b>1.</b> Choisissez toutes les photos de la série dans la galerie.</p>
             <p><b>2.</b> Touchez la photo de la <b>plaque</b> de chaque module et choisissez son code : les photos suivantes lui sont attribuées jusqu’à la plaque suivante.</p>
             <p><b>3.</b> « Envoyer tout » : chaque photo va dans le dossier Départ de son module.</p>
-            <button type="button" class="sx-btn sx-btn-principal sx-btn-plein" onclick="document.getElementById('lot-input').click()">Choisir les photos</button>
+            <button type="button" class="sx-btn sx-btn-principal sx-btn-plein" ${P ? 'disabled' : ''} onclick="document.getElementById('lot-input').click()">Choisir les photos</button>
             ${!charge ? '<p class="sx-aide">Chargement de la liste des modules…</p>' : ''}
           </div>` : `
           ${libre ? '<p class="lot-consigne">Touchez la photo de la première plaque.</p>' : ''}
           <div class="lot-grille">${L.photos.map((p, i) => {
             const g = grp[i], debut = L.debuts[i], ex = L.exclues[i], fait = E && E.faits && E.faits[i];
-            return `<button type="button" class="lot-photo${g < 0 ? ' lot-libre' : ' lot-g' + (g % 6)}${debut ? ' lot-debut' : ''}${ex ? ' lot-exclue' : ''}${fait ? ' lot-fait' : ''}" ${E && !E.erreur ? 'disabled' : ''} onclick="App.lotPhoto(${i})">
+            return `<button type="button" class="lot-photo${g < 0 ? ' lot-libre' : ' lot-g' + (g % 6)}${debut ? ' lot-debut' : ''}${ex ? ' lot-exclue' : ''}${fait ? ' lot-fait' : ''}" ${P || (E && !E.erreur) ? 'disabled' : ''} onclick="App.lotPhoto(${i})">
               <img src="${p.url}" alt="" loading="lazy">${debut ? `<span class="lot-code">${_otEsc(debut)}</span>` : ''}${ex ? '<span class="lot-x">non envoyée</span>' : ''}${fait ? '<span class="lot-ok">✓</span>' : ''}</button>`;
           }).join('')}</div>
           ${groupes.length ? `<div class="sx-carte sx-carte-pad"><ul class="lot-resume">${groupes.map(x => {
@@ -356,27 +366,36 @@ Object.assign(App, {
           }).join('')}</ul></div>` : ''}
           ${E ? `<div class="fm-progres"><div style="width:${Math.round(100 * E.n / Math.max(1, E.total))}%"></div></div><p class="sx-aide">${E.erreur ? '⚠ ' + _otEsc(E.erreur) : E.fini ? '✓ Terminé' : 'Envoi ' + E.n + ' / ' + E.total + '…'}</p>` : ''}
           <div class="fm-boutons lot-barre">
-            <button type="button" class="sx-btn sx-btn-discret" ${E && !E.erreur && !E.fini ? 'disabled' : ''} onclick="App.lotVider()">${E && E.fini ? 'Nouvelle série' : 'Tout effacer'}</button>
-            <button type="button" class="sx-btn sx-btn-second" ${E ? 'disabled' : ''} onclick="document.getElementById('lot-input').click()">+ Photos</button>
-            ${!E || E.erreur ? `<button type="button" class="sx-btn sx-btn-principal" ${nb ? '' : 'disabled'} onclick="App.lotEnvoyer()">${E && E.erreur ? 'Reprendre l’envoi' : 'Envoyer tout (' + nb + ')'}</button>` : ''}
+            <button type="button" class="sx-btn sx-btn-discret" ${P || (E && !E.erreur && !E.fini) ? 'disabled' : ''} onclick="App.lotVider()">${E && E.fini ? 'Nouvelle série' : 'Tout effacer'}</button>
+            <button type="button" class="sx-btn sx-btn-second" ${P || E ? 'disabled' : ''} onclick="document.getElementById('lot-input').click()">+ Photos</button>
+            ${!E || E.erreur ? `<button type="button" class="sx-btn sx-btn-principal" ${nb && !P ? '' : 'disabled'} onclick="App.lotEnvoyer()">${E && E.erreur ? 'Reprendre l’envoi' : 'Envoyer tout (' + nb + ')'}</button>` : ''}
           </div>`}
       </main>
     </div>`;
   },
 
-  lotAjouter(files) {
-    const L = S.lot;
-    const nv = [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name))
-      .map(f => ({ file: f, url: URL.createObjectURL(f), t: f.lastModified || 0 }));
+  async lotAjouter(files) {
+    const L = S.lot; if (!L || L.prep) return;
+    const l = _fmImages(files);
+    if (!l.length) return;
+    L.refus = [];
+    const P = L.prep = { n: 0, total: l.length }, nv = [];
+    const rendre = () => { if (S.lot === L) this._lotRendre(); };
+    rendre();
+    for (const f of l) {                                   // réduites une à une (voir fmAjouterPhotos)
+      try { nv.push(await _fmPreparer(f)); } catch (e) { L.refus.push(e.message); }
+      P.n++; rendre();
+    }
+    L.prep = null;
     // Ordre de prise de vue : date du fichier (appareil photo), puis nom (IMG_…_0001)
     const toutes = L.photos.concat(nv);
-    const ordre = toutes.map((p, i) => ({ p, i })).sort((a, b) => (a.p.t - b.p.t) || String(a.p.file.name).localeCompare(String(b.p.file.name), 'fr', { numeric: true }));
+    const ordre = toutes.map((p, i) => ({ p, i })).sort((a, b) => (a.p.t - b.p.t) || String(a.p.nom).localeCompare(String(b.p.nom), 'fr', { numeric: true }));
     const nouvelIdx = {}; ordre.forEach((x, j) => { nouvelIdx[x.i] = j; });
     const debuts = {}, exclues = {};
     Object.keys(L.debuts).forEach(i => { debuts[nouvelIdx[i]] = L.debuts[i]; });
     Object.keys(L.exclues).forEach(i => { if (L.exclues[i]) exclues[nouvelIdx[i]] = true; });
     L.photos = ordre.map(x => x.p); L.debuts = debuts; L.exclues = exclues;
-    this._lotRendre();
+    rendre();
   },
 
   lotVider() {
@@ -394,7 +413,7 @@ Object.assign(App, {
     const voile = document.createElement('div');
     voile.className = 'sx-voile';
     voile.innerHTML = `<div class="sx-fenetre lot-fen" role="dialog" aria-modal="true" aria-labelledby="lot-f-t">
-      <img class="lot-fen-img" src="${p.url}" alt="">
+      <img class="lot-fen-img" src="${p.data}" alt="">
       <h3 id="lot-f-t">${L.debuts[i] ? 'Plaque de ' + _otEsc(L.debuts[i]) : 'Cette photo est la plaque de…'}</h3>
       <input id="lot-q" class="sx-champ" type="search" autocomplete="off" placeholder="Code, n° de module, agence…">
       <div id="lot-liste" class="lot-liste" role="listbox"></div>
@@ -443,7 +462,7 @@ Object.assign(App, {
         const reste = g.idx.filter(i => !E.faits[i]);
         if (!reste.length) continue;
         const rang0 = E.rangs[g.code] || 0;
-        await this._fmEnvoyerPhotos(g.code, reste.map(i => L.photos[i].file), E.lot, rang0, k => {
+        await this._fmEnvoyerPhotos(g.code, reste.map(i => L.photos[i].data), E.lot, rang0, k => {
           const faites = k - rang0;
           reste.slice(0, faites).forEach(i => { E.faits[i] = true; });
           E.rangs[g.code] = k;
@@ -459,6 +478,24 @@ Object.assign(App, {
     if (S.lot === L) this._lotRendre();
   },
 });
+
+// Fichiers image choisis (copie : la liste du navigateur se vide avec le champ)
+function _fmImages(files) {
+  return [...(files || [])].filter(f => /^image\//.test(f.type) || /\.(jpe?g|png|heic|webp)$/i.test(f.name));
+}
+
+// Photo prête à envoyer : image réduite (data) + petite vignette (url), l'original n'est pas gardé
+async function _fmPreparer(f) {
+  const data = await _compress(f, 1200, 0.82);
+  let vignette = null;
+  try { vignette = await (await fetch(await _compress(await (await fetch(data)).blob(), 320, 0.7))).blob(); } catch (e) { /* format non affichable */ }
+  return { data, url: vignette ? URL.createObjectURL(vignette) : data, t: f.lastModified || 0, nom: f.name || '' };
+}
+
+function _fmHtmlPrep(P, refus) {
+  return (P ? `<div class="fm-progres"><div style="width:${Math.round(100 * P.n / P.total)}%"></div></div><p class="sx-aide">Préparation des photos ${P.n} / ${P.total}…</p>` : '')
+    + (refus && refus.length ? `<p class="sx-aide">⚠ ${refus.length} photo${refus.length > 1 ? 's' : ''} non ajoutée${refus.length > 1 ? 's' : ''} : ${_otEsc(refus.join(' ; '))}</p>` : '');
+}
 
 // Identifiant d'envoi « AAAAMMJJ_HHmmss » (noms des photos côté serveur)
 function _fmLot() {
