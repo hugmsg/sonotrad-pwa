@@ -40,7 +40,7 @@ const FA_TRI = {
   cde: x => (x.m && x.m.statut === 'facture' && x.m.commande) || (x.cde[0] && x.cde[0].numero) || '',
   // n° EBP « 26/00508 » et anciens n° de la matrice « 167005 » : tri par date de facture, puis par n°
   facture: (x, A) => (x.m && x.m.statut === 'facture' && x.m.numero) ? (A._faIso(x.m.date) || '0000') + ' ' + x.m.numero : '',
-  ht: x => (x.m && x.m.ht != null ? Number(x.m.ht) : ''),
+  ht: x => (x.ht != null ? x.ht : ''),
   statut: x => ({ afacturer: 0, facture: 2, nf: 3 }[x.statut] ?? 4) * 100000 + (x.statut === 'afacturer' ? 99999 - (x.age ?? 0) : 0),
 };
 
@@ -173,7 +173,15 @@ Object.assign(App, {
       const age = jours(base);
       const attente = statut === 'afacturer' ? (cde.length ? 'cde' : otFait ? 'commande' : 'ot') : '';
       const ancien = statut === 'afacturer' && ref && ref < '2026-01-01';
-      return { i, d, code, parti, fin, depart, ref, age, ot, otFait, otLe, cde, m, statut, motif, regle, ancien, attente,
+      // Montant HT (16/12, demande de Hugo) : facture ; à facturer = commande(s) reçue(s), sinon total de l'OT
+      const nb = v => (v === null || v === undefined || v === '' || isNaN(v) ? null : Number(v));
+      let ht = m ? nb(m.ht) : null, htDe = ht != null ? 'facture' : '';
+      if (statut === 'afacturer' && ht == null) {
+        const c = cde.map(x => nb(x.total_ht));
+        if (c.length && c.every(v => v != null)) { ht = c.reduce((s, v) => s + v, 0); htDe = 'commande'; }
+        else if (f && nb(f.total_ht)) { ht = nb(f.total_ht); htDe = otFait ? 'ot' : 'provisoire'; }
+      }
+      return { ht, htDe, i, d, code, parti, fin, depart, ref, age, ot, otFait, otLe, cde, m, statut, motif, regle, ancien, attente,
         txt: [code, d.codeModule, d.module, d.chantier, d.lv, ot, ...cde.map(c => c.numero), m && m.numero, m && m.commande, d.description,
           parti ? 'parti' : 'parc'].join(' ').toLowerCase() };
     };
@@ -281,6 +289,7 @@ Object.assign(App, {
     const debutMois = new Date(); debutMois.setDate(1);
     const moisIso = this._faIso(debutMois);
     const facMois = toutes.filter(l => l.statut === 'facture' && l.m && l.m.date && l.m.date >= moisIso);
+    const htAf = af.reduce((s, l) => s + (l.ht || 0), 0), sansHt = af.filter(l => l.ht == null).length;
     const htMois = facMois.reduce((s, l) => s + (Number(l.m.ht) || 0), 0);
     const imp = ((F.donnees && F.donnees.imports) || []).find(i => i.genre === 'ebp');
     const sansMod = ((F.donnees && F.donnees.sans_module) || []).length;
@@ -288,6 +297,7 @@ Object.assign(App, {
     const types = [...new Set(toutes.map(l => String(l.d.module || '')).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
     return `<div class="fa-kpis">
         <button type="button" class="fa-kpi" onclick="App.factOnglet('afacturer')"><span>À facturer</span><b>${af.length}</b>
+          <span>${_cdeEuros(htAf)} HT${sansHt ? ` · ${sansHt} sans montant` : ''}</span>
           <span class="fa-kpi-l">${rouge ? `<i class="fa-p fa-p-rouge">${rouge} à ${FA_ROUGE} j et +</i>` : ''}${orange ? `<i class="fa-p fa-p-orange">${orange} de ${FA_ORANGE} à ${FA_ROUGE} j</i>` : ''}${anciens ? `<i class="fa-p fa-p-gris">+ ${anciens} avant 2026</i>` : ''}</span></button>
         <div class="fa-kpi"><span>Facturés ce mois-ci</span><b>${facMois.length}</b><span>${_cdeEuros(htMois)} HT</span></div>
         <div class="fa-kpi"><span>Dernier import EBP</span><b class="fa-kpi-date">${imp ? new Date(imp.le).toLocaleDateString('fr-FR') : 'aucun'}</b>
@@ -358,6 +368,14 @@ Object.assign(App, {
     return `<span class="fa-p ${cls}" title="${titre}">${texte}${x.age != null ? ' · ' + x.age + ' j' : ''}</span>`;
   },
 
+  // Montant pas encore facturé : l'origine est dans l'infobulle ; fiche pas encore validée = en gris, précédé de ≈
+  _faHtmlHt(x) {
+    if (x.ht == null) return '';
+    const t = { commande: 'Montant de la commande reçue', ot: 'Total de l’OT (pas encore facturé)', provisoire: 'Fiche d’opérations pas encore validée : montant provisoire' }[x.htDe];
+    if (!t) return _cdeEuros(x.ht);
+    return `<span title="${t}"${x.htDe === 'provisoire' ? ' class="sx-aide"' : ''}>${x.htDe === 'provisoire' ? '≈ ' : ''}${_cdeEuros(x.ht)}</span>`;
+  },
+
   // « Parti le … » ou « Sur le parc » (+ étape)
   _faHtmlOu(x) {
     if (!x.parti) return `<span class="fa-p fa-p-parc" title="Pas encore parti">Sur le parc</span> <span class="sx-aide">${_otEsc(this._faEtapeParc(x.d))}</span>`;
@@ -385,7 +403,7 @@ Object.assign(App, {
       <td class="fa-ag" title="${_otEsc(d.chantier)}">${_otEsc(d.chantier)}</td>
       <td>${this._faFr(x.fin)}</td><td>${this._faHtmlOu(x)}</td><td>${_otEsc(d.lv)}</td><td>${_otEsc(x.ot)}</td>
       <td>${this._faHtmlCde(x)}</td><td>${fac}</td>
-      <td class="cd-num">${m && m.ht != null ? _cdeEuros(m.ht) : ''}</td><td>${this._faHtmlStatut(x)}</td></tr>`;
+      <td class="cd-num">${this._faHtmlHt(x)}</td><td>${this._faHtmlStatut(x)}</td></tr>`;
   },
 
   /* ─ Impression des bons de commande (09/12, déplacée depuis LOXAM › Commandes) ─
