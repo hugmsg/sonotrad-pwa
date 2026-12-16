@@ -520,7 +520,7 @@ Object.assign(App, {
     try {
       const d = await this._otPost({ action: 'ot_ouvrir', code: m.code || code, module: {
         numero_module: m.codeModule || codeModule || '', agence: m.ag || '', type_module: m.module || '',
-        commentaire: m.description || chantier || '', modele } });
+        commentaire: m.description || '', modele } });
       if (d.existante) this.toast('Fiche d\'opérations du module rouverte');
       S.activity = 'recond';
       S.ot.choix = false;
