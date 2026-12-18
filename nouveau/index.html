@@ -685,7 +685,7 @@
         <div id="loxam-fields" style="display:none;">
           <div style="margin-bottom:12px;">
             <label class="label-sm" for="inp-module-type">Type <span style="color:#EF4444;">*</span></label>
-            <select id="inp-module-type" class="input-field">
+            <select id="inp-module-type" class="input-field" onchange="App.arrTypeChange()">
               <option value="">— Sélectionner —</option>
               <option>BATIX</option>
               <option>GRAND BATIX</option>
@@ -702,6 +702,7 @@
               <option>LC20M</option>
               <option>LC10</option>
               <option>LC8</option>
+              <option>ETABLI</option>
               <option>AUTRE</option>
             </select>
           </div>
@@ -727,6 +728,11 @@
             <label class="label-sm" for="inp-longueur">Longueur (ml) <span style="color:#EF4444;">*</span></label>
             <input type="number" id="inp-longueur" class="input-field" placeholder="ex: 12.5" step="0.1" min="0">
           </div>
+          <!-- Chiffrage dans Production (2026-12-18) : estampillé = ajouté au Planning à l'étape « À chiffrer » -->
+          <label for="inp-a-chiffrer" style="display:flex;gap:10px;align-items:flex-start;background:#FEF3C7;border:1px solid #F5A800;border-radius:10px;padding:12px;margin-bottom:12px;cursor:pointer;">
+            <input type="checkbox" id="inp-a-chiffrer" onchange="S.arr.aChiffrerTouche=true" style="width:20px;height:20px;margin:0;flex-shrink:0;accent-color:#0C4EA2;">
+            <span><strong style="color:#92400E;">À chiffrer</strong><br><span style="font-size:12px;color:#78350F;">Ajouté au Planning à l'étape « À chiffrer » (devis avant travaux). Coché d'office pour un établi.</span></span>
+          </label>
         </div>
         <div style="margin-bottom:12px;">
           <label class="label-sm" for="inp-chauffeur">Chauffeur</label>
@@ -1863,6 +1869,7 @@
 <script src="lv_prod.js"></script>
 <script src="stock_socle.js"></script>
 <script src="chiffrage.js"></script>
+<script src="chiffrage_prod.js"></script>
 <script src="cmd_hub.js"></script>
 <script src="qr.js"></script>
 <script src="facturation.js"></script>

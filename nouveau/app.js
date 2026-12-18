@@ -404,8 +404,9 @@ const App = {
     if (recondCard) recondCard.style.display = recondOk && !isAdmin && !acts.includes('loxam') ? '' : 'none';
     const lxRecondCard = document.getElementById('lxmenu-recond-card');
     if (lxRecondCard) lxRecondCard.style.display = recondOk ? '' : 'none';
-    const lxChfCard = document.getElementById('lxmenu-chf-card');   // Chiffrage : mêmes droits
-    if (lxChfCard) lxChfCard.style.display = recondOk ? '' : 'none';
+    // Chiffrage : retiré du menu le 2026-12-18 (le chiffrage se fait depuis Production, étape « À chiffrer »)
+    const lxChfCard = document.getElementById('lxmenu-chf-card');
+    if (lxChfCard) lxChfCard.style.display = 'none';
     const lxCmdCard = document.getElementById('lxmenu-cmd-card');   // Commandes : admins + LOXAM (expéditions), 2026-12-04
     if (lxCmdCard) lxCmdCard.style.display = isAdmin || acts.includes('loxam') ? '' : 'none';
     const lxFactCard = document.getElementById('lxmenu-fact-card');   // Partis · Facturation : admins (2026-12-08)

@@ -13,6 +13,7 @@ const PB_DEBUT_OT = '2026-11-16';
 const PB_JOURS_PARTIS = 30;
 
 const PB_ETAPES = [
+  { cle: 'chiffrer',   nom: 'À chiffrer',     rang: 0 },   // 2026-12-18 : déduite du chiffrage (chiffrage_prod.js), pas du Planning
   { cle: 'demarrer',   nom: 'À démarrer',     rang: 1 },
   { cle: 'atelier',    nom: 'Atelier',        rang: 2 },
   { cle: 'controle',   nom: 'Contrôle',       rang: 3 },
@@ -173,6 +174,7 @@ Object.assign(App, {
       S.pb.fiches = d.fiches || [];
       if (this._otSansOtMaj) this._otSansOtMaj(d.sans_ot);
       if (this._otExcelMaj) this._otExcelMaj(d.ot_excel);
+      if (this._cpMaj) this._cpMaj(d);
     } catch (e) { S.pb.fiches = []; this.toast('Fiches d\'opérations indisponibles : ' + e.message, 4000); }
     finally { S.pb.fichesChargement = false; }
   },
@@ -210,7 +212,11 @@ Object.assign(App, {
     const debutOt = new Date(PB_DEBUT_OT);
     const ligne = (d, idx, parti) => {
       const code = String(d.code || '').toUpperCase();
-      const etape = this._pbEtape(d, parti);
+      let etape = this._pbEtape(d, parti);
+      // Chiffrage (2026-12-18) : estampillé, devis pas accepté, pas ignoré → « À chiffrer » à la place de « À démarrer » ;
+      // travaux commencés quand même → étiquette « sans devis accepté » sur l'étape réelle
+      const chiffrage = !parti && this._cpEtat ? this._cpEtat(code, d) : null;
+      if (chiffrage && chiffrage.attente && etape === 'demarrer') etape = 'chiffrer';
       const f = fiches[code] || null;
       // Consigne de livraison (note de K) ou simple date ; en retard = date au plus tard dépassée (2026-11-24)
       const liv = _livNorm(d.livraisonConsigne, d.livraisonPrevue);
@@ -226,7 +232,8 @@ Object.assign(App, {
       // Filtres (2026-11-19) : « OT à faire » = SANS fiche seulement ; « fiches à valider » à part ; en cours : aucun.
       const otManquant = !sansOt && !otExcel && otAttendue && (!f || f.statut === 'brouillon' || f.statut === 'a_valider');
       const otAFaire = otManquant && !f;
-      return { d, idx, parti, code, etape, fiche: f, retard, liv, fin, otAFaire, otManquant, sansOt, otExcel, deCote,
+      return { d, idx, parti, code, etape, fiche: f, retard, liv, fin, otAFaire, otManquant, sansOt, otExcel, deCote, chiffrage,
+        sansDevisAccepte: !!(chiffrage && chiffrage.attente && etape !== 'chiffrer'),
         otAValider: !!f && f.statut === 'a_valider',
         otAEnvoyer: !!f && f.statut === 'validee' };
     };
@@ -437,7 +444,7 @@ Object.assign(App, {
     const admin = this._otAdmin();
     const lignes = this._pbFiltreVue(this._pbLignes().filter(l => this._pbCorrespond(l)));
 
-    const ordre = ['demarrer', 'atelier', 'controle', 'termine', 'pret', 'parti'];   // de côté : étiquette, pas un groupe
+    const ordre = ['chiffrer', 'demarrer', 'atelier', 'controle', 'termine', 'pret', 'parti'];   // de côté : étiquette, pas un groupe
     const groupes = ordre.map(cle => {
       const e = PB_ETAPES.find(x => x.cle === cle);
       let titre = e.nom;
@@ -486,8 +493,9 @@ Object.assign(App, {
         const lib = { brouillon: 'Fiche en cours', a_valider: 'Fiche à valider' }[f.statut];
         ot = `<button type="button" class="pb-ot pb-ot-${_otEsc(f.statut)}" onclick="App.prodOuvrirFiche(${Number(f.id)})" title="Ouvrir la fiche d'opérations">${_otEsc(lib || f.numero_ot || 'Validée')}${f.statut === 'validee' ? ' · à envoyer' : ''}</button>`;
       } else ot = this._pbHtmlOtSansFiche(l, true, `App.prodPoses(${l.parti}, ${l.idx})`);
+      if (this._cpHtmlOt) ot = this._cpHtmlOt(l, ot);
     }
-    const docs = this._lvpHtmlDocLv(d.lv) + this._pbHtmlDocCdes(d.code) + ((admin && f && f.documents) ? (() => {
+    const docs = this._lvpHtmlDocLv(d.lv) + this._pbHtmlDocCdes(d.code) + (this._cpHtmlDoc ? this._cpHtmlDoc(l, admin) : '') + ((admin && f && f.documents) ? (() => {
       const pdf = (f.documents.fichiers || []).find(x => x.type === 'pdf');
       return `${pdf && pdf.url ? `<a class="pb-doc" href="${_otEsc(pdf.url)}" target="_blank" rel="noopener" title="PDF de l'OT">OT</a>` : ''}
         ${f.documents.dossier ? `<a class="pb-doc" href="${_otEsc(f.documents.dossier)}" target="_blank" rel="noopener">Dossier OT</a>` : ''}`;
@@ -504,7 +512,7 @@ Object.assign(App, {
       <span>${liv}</span>
       <span class="pb-ot-cell">${ot}</span>
       <span>${this._pbHtmlStock(f)}</span>
-      <span class="pb-droite pb-montant">${admin && f && f.total_ht !== undefined && f.total_ht !== null && f.statut !== 'brouillon' ? _otEuros(f.total_ht) : ''}</span>
+      <span class="pb-droite pb-montant">${admin && f && f.total_ht !== undefined && f.total_ht !== null && f.statut !== 'brouillon' ? _otEuros(f.total_ht) : (this._cpHtmlMontant ? this._cpHtmlMontant(l, admin) : '')}</span>
       <span class="pb-docs">${docs}</span>
     </div>`;
   },
@@ -1147,6 +1155,7 @@ Object.assign(App, {
         const lib = { brouillon: 'Fiche en cours', a_valider: 'Fiche à valider' }[f.statut];
         ot = `<button type="button" class="pb-ot pb-ot-${_otEsc(f.statut)}" onclick="App.prodOuvrirFiche(${Number(f.id)})">${_otEsc(lib || f.numero_ot || 'Validée')}${f.statut === 'validee' ? ' · à envoyer' : ''}</button>`;
       } else ot = this._pbHtmlOtSansFiche(l, false);
+      if (this._cpHtmlOt) ot = this._cpHtmlOt(l, ot);
     }
     const pdf = admin && f && f.documents ? (f.documents.fichiers || []).find(x => x.type === 'pdf') : null;
     return `<div class="pb-carte${l.retard ? ' pb-retard' : ''}${l.parti ? ' pb-parti' : ''}${l.deCote ? ' pb-pause' : ''}">
@@ -1435,6 +1444,7 @@ Object.assign(App, {
       <b>${n} module${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}</b>
       ${this._pbPeutEtape() ? `<button type="button" class="pb-action pb-action-etape" onclick="App.prodSelEtape()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg> Changer d'étape…</button>` : ''}
       ${this._pbPeutEtape() ? `<button type="button" class="pb-action" onclick="App.prodSelTravaux()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg> Modifier les travaux…</button>` : ''}
+      ${this._cpHtmlActionSel ? this._cpHtmlActionSel() : ''}
       <button type="button" class="pb-action" onclick="App.prodSelPasDOt()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg> Pas d'OT…</button>
       ${this._lvpPeut && this._lvpPeut() ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelCreerLv()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg> Créer la LV…</button>` : ''}
       ${this._pbPeutEtape() && App.prodSelParti ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelParti()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg> Marquer parti…</button>` : ''}
@@ -1639,7 +1649,7 @@ const _PB_SVG_PAUSE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="cur
 const _PB_SVG_MAIL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>';
 
 Object.assign(App, {
-  _pbAAnnoncer(l) { return !l.parti && !l.deCote && l.etape === 'termine' && !(l.d.status && l.d.status.mail); },
+  _pbAAnnoncer(l) { return !l.parti && !l.deCote && !l.sansDevisAccepte && l.etape === 'termine' && !(l.d.status && l.d.status.mail); },
 
   _pbHtmlAnnonce(l) {
     if (l.parti || !(l.d.status && l.d.status.mail) || !['termine', 'pret'].includes(l.etape)) return '';
@@ -1686,9 +1696,9 @@ Object.assign(App, {
   async prodSelMailDispo() {
     if (!this._otAdmin()) return;
     const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
-    const ok = lignes.filter(l => !l.parti && !l.deCote);
+    const ok = lignes.filter(l => !l.parti && !l.deCote && !(l.chiffrage && l.chiffrage.attente));
     const ignores = lignes.length - ok.length;
-    if (!ok.length) { this.toast('Aucun module à annoncer dans la sélection (partis ou de côté)', 5000); return; }
+    if (!ok.length) { this.toast('Aucun module à annoncer dans la sélection (partis, de côté ou devis pas accepté)', 5000); return; }
     const choisis = await new Promise(resolve => {
       const voile = document.createElement('div');
       voile.className = 'sx-voile';

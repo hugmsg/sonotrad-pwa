@@ -45,6 +45,8 @@ Object.assign(App, {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
+    const chfEl = document.getElementById('inp-a-chiffrer');
+    if (chfEl) chfEl.checked = false;
     const dateEl = document.getElementById('inp-date');
     if (dateEl) dateEl.value = todayStr();
     const grid = document.getElementById('photo-grid-2');
@@ -217,6 +219,12 @@ Object.assign(App, {
     document.getElementById('inp-date').value        = S.arr.date;
     this.showStep(3);
   },
+  // Type choisi : « À chiffrer » coché d'office pour un établi, tant que la case n'a pas été touchée (2026-12-18)
+  arrTypeChange() {
+    const el = document.getElementById('inp-a-chiffrer');
+    if (!el || S.arr.aChiffrerTouche) return;
+    el.checked = this._otTypeDuModele(document.getElementById('inp-module-type').value) === 'etabli';
+  },
   /* ─ Submit arrival ─ */
   async submitArrival() {
     if (S.submitting) return;
@@ -226,6 +234,7 @@ Object.assign(App, {
     // Champs LOXAM
     if (S.arr.module === 'loxam') {
       S.arr.moduleType = document.getElementById('inp-module-type').value.trim();
+      S.arr.aChiffrer  = !!(document.getElementById('inp-a-chiffrer') || {}).checked;
       S.arr.numModule  = document.getElementById('inp-num-module').value.trim();
       S.arr.numSerie   = document.getElementById('inp-num-serie').value.trim();
       S.arr.lv         = document.getElementById('inp-lv').value.trim();
@@ -253,6 +262,8 @@ Object.assign(App, {
       `<p style="font-size:13px;color:#64748B;margin-top:4px;" id="send-detail"></p>`;
     this.showStep(4);
     const { code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, photos } = S.arr;
+    // Estampillé « à chiffrer » (2026-12-18) : le serveur l'ajoute au Planning, étape « À chiffrer » de Production
+    const chf = module === 'loxam' && S.arr.aChiffrer ? { a_chiffrer: true, modele: this._otTypeDuModele(moduleType) } : {};
     const setMsg = (m, d='') => {
       document.getElementById('send-msg').textContent    = m;
       document.getElementById('send-detail').textContent = d;
@@ -262,16 +273,18 @@ Object.assign(App, {
       if (offline) {
         setMsg('💾 Sauvegarde hors ligne...', `Code ${code}`);
         await _sleep(600);
-        this._addToOfflineQueue({ action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, saisie_par: user });
+        this._addToOfflineQueue({ action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, saisie_par: user, ...chf });
         S.arr.submitted = true;
         this._saveHistory({ code, module, chauffeur, date, etat, photos: photos.length, photosLost: photos.length > 0, type: 'arrival', offline: true, pending: true });
         this._showSuccess(code, true, photos.length);
         return;
       }
       setMsg('Envoi en cours...', `Code ${code} · ${photos.length} photo(s)`);
-      const payload = { action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, photos: photos.map(p => p.dataUrl), saisie_par: user };
+      const payload = { action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, photos: photos.map(p => p.dataUrl), saisie_par: user, ...chf };
       const res = await _post(S.apiUrl, payload);
       if (res.status !== 'ok' && res.status !== 'success') throw new Error(res.error || 'Réponse inattendue');
+      // Arrivée enregistrée mais ajout au Planning / marquage raté : on prévient (à refaire depuis Production)
+      if (res.chiffrage && res.chiffrage.erreur) this.toast('⚠ À chiffrer : ' + res.chiffrage.erreur + ' — à refaire depuis Production', 9000);
       setMsg('✓ Enregistré !', `Code ${code}`);
       S.arr.submitted = true;
       this._saveHistory({ code, module, chauffeur, date, etat, photos: photos.length, type: 'arrival' });
@@ -281,7 +294,7 @@ Object.assign(App, {
       console.error(err);
       document.getElementById('send-spinner').style.display = 'none';
       // Échec réseau inattendu : mise en file d'attente pour renvoi automatique
-      this._addToOfflineQueue({ action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, saisie_par: user });
+      this._addToOfflineQueue({ action: 'arrival', code, module, moduleType, numModule, numSerie, lv, agence, chauffeur, date, etat, longueur, saisie_par: user, ...chf });
       S.arr.submitted = true;
       this._saveHistory({ code, module, chauffeur, date, etat, photos: photos.length, photosLost: photos.length > 0, type: 'arrival', pending: true });
       setMsg('⚠️ Échec réseau', 'Sauvegardé — renvoi auto au retour réseau');

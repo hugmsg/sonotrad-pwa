@@ -3033,7 +3033,7 @@ Object.assign(App, {
 
 const OT_VENTE_AUTO = ['RBSA', 'BCBJ', 'DRCB'];
 const OT_VENTE_PROPOSEE = ['102'];
-const OT_MOTIFS = { vente: 'vente en l\u2019état', epave: 'épave / pièces', autre: 'autre' };
+const OT_MOTIFS = { vente: 'vente en l\u2019état', ferraillage: 'ferraillage', sans_travaux: 'départ sans travaux', epave: 'épave / pièces', autre: 'autre' };
 
 Object.assign(App, {
 

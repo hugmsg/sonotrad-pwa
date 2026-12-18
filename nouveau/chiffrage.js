@@ -312,7 +312,7 @@ Object.assign(App, {
     if (!el) return;
     const C = this._chfEtat();
     const e = C.edit;
-    if (!e) { this.go('chf-liste'); return; }
+    if (!e) { this.go(C.retour || 'chf-liste'); return; }
     if (!C.tarifs) { el.innerHTML = '<div class="sx-ecran"><div class="sx-chargement">Chargement de la grille…</div></div>'; this._chfCharger(); return; }
     const admin = this._otAdmin();
     const d = this._chfDevisCourant();
@@ -348,7 +348,7 @@ Object.assign(App, {
 
     _sxGarderDefilement(el);
     el.innerHTML = `<div class="sx-ecran">
-      ${this._otEntete({ retour: { texte: 'Chiffrage', action: 'App.chfRetour()' }, titre, sousTitre: sous, large: true,
+      ${this._otEntete({ retour: { texte: C.retour === 'prod-bureau' ? 'Production' : 'Chiffrage', action: 'App.chfRetour()' }, titre, sousTitre: sous, large: true,
         etat: d ? CHF_STATUTS[d.statut] + (e.modifie ? ' · modifié' : '') : (e.modifie ? 'non enregistré' : '') })}
       <main class="ch-devis">
         <section class="ch-saisie">
@@ -538,8 +538,12 @@ Object.assign(App, {
       const ok = await this._otConfirmer({ titre: 'Quitter sans enregistrer ?', texte: 'Les cases cochées et la remarque depuis le dernier enregistrement seront perdues.', ok: 'Quitter', annuler: 'Revenir' });
       if (!ok) return;
     }
-    this._chfEtat().edit = null;
-    this.go('chf-liste');
+    const C = this._chfEtat();
+    C.edit = null;
+    // Ouvert depuis Production (2026-12-18) : on y retourne
+    const retour = C.retour || 'chf-liste';
+    C.retour = null;
+    this.go(retour);
   },
 
   // Remplace / ajoute un devis dans la liste en mémoire
@@ -549,6 +553,7 @@ Object.assign(App, {
     C.devis = (C.devis || []).filter(x => Number(x.id) !== Number(d.id));
     C.devis.unshift(d);
     C.devis.sort((a, b) => b.id - a.id);
+    if (this._cpDevisMaj) this._cpDevisMaj(d);   // étape « À chiffrer » de Production (chiffrage_prod.js)
   },
 
   async chfEnregistrer() {
@@ -654,8 +659,8 @@ Object.assign(App, {
       });
       if (motif === null) return;
     } else if (!(await this._otConfirmer({ titre: 'Devis ' + _chfNumero(d) + ' commandé ?',
-        texte: 'LOXAM a commandé ces travaux (' + _chfEuros(d.total_ht) + ' HT). Le devis ne se modifiera plus. Le rattachement du bon de commande et la fiche OT viendront avec l’activité Commandes.',
-        ok: 'Marquer commandé', annuler: 'Revenir' }))) return;
+        texte: 'LOXAM accepte ces travaux (' + _chfEuros(d.total_ht) + ' HT). Le matériel passe en « À démarrer » et le devis ne se modifiera plus. Le bon de commande s’importe ensuite dans LOXAM › Commandes.',
+        ok: 'Oui, accepté', annuler: 'Revenir' }))) return;
     try {
       const r = await this._otPost({ action: 'chf_statut', id: d.id, statut, motif: motif.trim() }, 60000);
       this._chfMaj(r.devis);
