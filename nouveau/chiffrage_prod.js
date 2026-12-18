@@ -44,42 +44,47 @@ Object.assign(App, {
     return d && !isNaN(d) ? d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' }) : '';
   },
 
-  // Colonne OT : boutons du chiffrage pour l'étape « À chiffrer » ; ailleurs, l'OT habituel (+ alerte si besoin)
+  // Colonne OT : boutons du chiffrage pour l'étape « À chiffrer », sur une seule ligne (dates et état : au survol
+  // du devis dans la colonne Documents) ; ailleurs, l'OT habituel (+ alerte si besoin)
   _cpHtmlOt(l, otHabituel) {
     const ch = l.chiffrage;
     if (!ch || !ch.attente) return otHabituel;
     const code = _otEsc(l.code), dv = ch.devis, peut = this._chfAutorise(), admin = this._otAdmin();
-    const b = (txt, action, classe, titre) => `<button type="button" class="pb-ot ${classe}" onclick="${action}" title="${_otEsc(titre)}">${txt}</button>`;
-    const ignorer = peut ? b('Ignorer…', `App.otPasDOt('${code}')`, 'cp-btn cp-btn-discret', 'Pas de travaux : ferraillage, vente, départ sans travaux…') : '';
+    const b = (txt, action, classe, titre) => `<button type="button" class="pb-ot cp-btn ${classe}" onclick="${action}" title="${_otEsc(titre)}">${txt}</button>`;
+    // Ignorer = la petite croix « Pas d'OT » habituelle (ferraillage, vente, départ sans travaux…)
+    const ignorer = peut ? `<button type="button" class="pb-sans-btn" onclick="App.otPasDOt('${code}')" title="Ignorer : pas de travaux (ferraillage, vente, départ sans travaux…)" aria-label="Ignorer ${code}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>` : '';
     let html;
     if (dv && dv.statut === 'envoye') {
-      html = `<span class="cp-etat">Devis envoyé${dv.envoye_le ? ' le ' + this._cpDate(dv.envoye_le) : ''}</span>`
-        + (admin ? b('Accepté', `App.cpStatut('${code}', 'commande')`, 'cp-btn cp-btn-ok', 'LOXAM accepte le devis : le matériel passe en « À démarrer »')
-                 + b('Refusé', `App.cpStatut('${code}', 'refuse')`, 'cp-btn cp-btn-non', 'LOXAM refuse le devis') : '')
-        + (peut && !admin ? b('Voir le devis', `App.cpChiffrer('${code}')`, 'cp-btn cp-btn-discret', 'Ouvrir le devis') : '');
+      html = admin ? b('Accepté', `App.cpStatut('${code}', 'commande')`, 'cp-btn-ok', 'Devis ' + this._cpNum(dv) + ' accepté par LOXAM : le matériel passe en « À démarrer »')
+                   + b('Refusé', `App.cpStatut('${code}', 'refuse')`, 'cp-btn-non', 'Devis ' + this._cpNum(dv) + ' refusé par LOXAM')
+                   : '<span class="cp-etat">Devis envoyé</span>';
     } else if (dv && dv.statut === 'brouillon') {
-      html = (peut ? b('Reprendre le devis', `App.cpChiffrer('${code}')`, 'cp-btn cp-btn-principal', 'Continuer le devis en cours') : '')
-        + ignorer + '<span class="cp-note">brouillon</span>';
+      html = (peut ? b('Reprendre', `App.cpChiffrer('${code}')`, 'cp-btn-principal', 'Continuer le devis en brouillon ' + this._cpNum(dv)) : '<span class="cp-etat">Devis en cours</span>') + ignorer;
     } else if (dv && dv.statut === 'refuse') {
-      html = `<span class="cp-etat cp-etat-non">Refusé${dv.statut_le ? ' le ' + this._cpDate(dv.statut_le) : ''}</span>`
-        + (peut ? b('Nouveau devis', `App.cpChiffrer('${code}')`, 'cp-btn cp-btn-principal', 'Refaire un devis pour ce matériel') : '') + ignorer;
+      html = (peut ? b('Nouveau devis', `App.cpChiffrer('${code}')`, 'cp-btn-principal', 'Le devis ' + this._cpNum(dv) + ' a été refusé : en refaire un') : '<span class="cp-etat cp-etat-non">Refusé</span>') + ignorer;
     } else {
-      html = peut ? b('Chiffrer', `App.cpChiffrer('${code}')`, 'cp-btn cp-btn-principal', 'Faire le devis du matériel') + ignorer
+      html = peut ? b('Chiffrer', `App.cpChiffrer('${code}')`, 'cp-btn-principal', 'Faire le devis du matériel') + ignorer
                   : '<span class="cp-etat">À chiffrer</span>';
     }
     // Travaux commencés au Planning sans devis accepté : on signale, on ne bloque pas
-    if (l.sansDevisAccepte) html = '<span class="cp-alerte" title="Les travaux ont commencé au Planning alors que le devis n’est pas accepté">sans devis accepté</span>' + html + (l.fiche ? otHabituel : '');
+    if (l.sansDevisAccepte) html = '<span class="cp-alerte" title="Les travaux ont commencé au Planning alors que le devis n’est pas accepté">sans accord</span>' + html + (l.fiche ? otHabituel : '');
     return `<span class="cp-ot">${html}</span>`;
   },
 
-  // Colonne Documents : le dernier devis (PDF pour les admins)
+  _cpNum(dv) { return dv.numero + (dv.indice ? '-' + dv.indice : ''); },
+
+  // Colonne Documents : le dernier devis (PDF pour les admins) ; dates d'envoi / de réponse au survol
   _cpHtmlDoc(l, admin) {
     const dv = l.chiffrage && l.chiffrage.devis;
     if (!dv) return '';
-    const num = dv.numero + (dv.indice ? '-' + dv.indice : '');
+    const num = this._cpNum(dv);
     const etat = { brouillon: ' · brouillon', envoye: '', commande: ' · accepté', refuse: ' · refusé' }[dv.statut] || '';
+    const jour = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('fr-FR') : ''; };
+    const titre = 'Devis ' + num + ' · ' + ({ brouillon: 'brouillon, pas encore envoyé', envoye: 'envoyé', commande: 'accepté', refuse: 'refusé' }[dv.statut] || dv.statut)
+      + (dv.envoye_le ? ' — envoyé le ' + jour(dv.envoye_le) : '')
+      + ((dv.statut === 'commande' || dv.statut === 'refuse') && dv.statut_le ? ' — ' + (dv.statut === 'commande' ? 'accepté' : 'refusé') + ' le ' + jour(dv.statut_le) : '')
+      + (dv.motif && dv.statut === 'refuse' ? ' (' + dv.motif.trim() + ')' : '');
     const classe = 'pb-doc cp-doc cp-doc-' + _otEsc(dv.statut);
-    const titre = 'Devis ' + num + etat + (dv.motif && dv.statut === 'refuse' ? ' (' + dv.motif + ')' : '');
     return admin && dv.pdf && dv.pdf.url
       ? `<a class="${classe}" href="${_otEsc(dv.pdf.url)}" target="_blank" rel="noopener" title="${_otEsc(titre)}">${_otEsc(num + etat)}</a>`
       : `<span class="${classe}" title="${_otEsc(titre)}">${_otEsc(num + etat)}</span>`;

@@ -1325,8 +1325,8 @@ button.fa-kpi { cursor: pointer; }
 
 /* ── Chiffrage dans Production (2026-12-18, chiffrage_prod.js) : étape « À chiffrer » ── */
 .pb-g-chiffrer { background: #FFF1CC; color: #6B4400; }
-.cp-ot { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.cp-btn { border: 1px solid transparent; }
+.cp-ot { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
+.cp-btn { border: 1px solid transparent; line-height: 1.3; }
 .cp-btn-principal { background: #0C4EA2; color: #fff; }
 .cp-btn-principal:hover { background: #0A3F84; }
 .cp-btn-discret { background: #fff; color: #3D4B5C; border-color: #C9D1DC; }
