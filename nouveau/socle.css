@@ -550,7 +550,7 @@ body.pb-plein #view-prod-bureau.active, body.pb-plein #view-ot-commandes.active,
 .pb-groupe { position: sticky; top: 34px; z-index: 2; }
 .pb-tete > :first-child, .pb-code, .pb-code-cell { position: sticky; left: 0; z-index: 1; background: inherit; align-self: stretch; display: flex; align-items: center; margin-left: -12px; padding-left: 12px; }
 .pb-groupe > span, .pb-groupe > svg { position: sticky; left: 12px; }
-.pb-grille { display: grid; grid-template-columns: 146px 100px 84px minmax(162px, 1fr) 120px 84px 74px 130px 56px 92px 160px; align-items: center; column-gap: 10px; padding: 0 12px; }
+.pb-grille { display: grid; grid-template-columns: 146px 100px 84px minmax(162px, 1fr) 120px 84px 74px 140px 56px 92px 160px; align-items: center; column-gap: 10px; padding: 0 12px; }
 .pb-tete { height: 34px; background: #EEF1F5; font-size: 11px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; color: #3D4B5C; }
 .pb-groupe { display: flex; width: 100%; align-items: center; gap: 8px; height: 32px; padding: 0 12px; border: 0; border-top: 1px solid var(--sx-bord); font-family: inherit; font-size: 12px; font-weight: 800; letter-spacing: .4px; text-transform: uppercase; cursor: pointer; text-align: left; }
 .pb-groupe[aria-expanded="false"] svg { transform: rotate(-90deg); }
@@ -758,7 +758,7 @@ span.pb-ot-sans { cursor: default; }
 .pb-sans-btn:hover, .pb-sans-btn:focus-visible { background: #FDECEC; }
 /* Production : colonne « Travaux » (description du Planning), masquable (2026-11-18) */
 .pb-avec-desc .pb-interieur { min-width: 1362px; }
-.pb-avec-desc .pb-grille { grid-template-columns: 146px 92px 76px minmax(102px, .8fr) minmax(150px, 1.4fr) 106px 58px 56px 120px 54px 80px 150px; }
+.pb-avec-desc .pb-grille { grid-template-columns: 146px 92px 76px minmax(102px, .8fr) minmax(140px, 1.4fr) 106px 58px 56px 136px 54px 80px 150px; }
 .pb-desc { display: block; width: 100%; min-width: 0; border: 0; background: none; padding: 0; font-family: inherit; font-size: 12.5px; color: #3D4B5C; text-align: left; cursor: pointer; }
 .pb-desc:hover { text-decoration: underline; }
 .pb-bouton[aria-pressed="true"] { background: var(--sx-bleu-clair); border-color: var(--sx-bleu); color: var(--sx-bleu); }
@@ -1325,8 +1325,8 @@ button.fa-kpi { cursor: pointer; }
 
 /* ── Chiffrage dans Production (2026-12-18, chiffrage_prod.js) : étape « À chiffrer » ── */
 .pb-g-chiffrer { background: #FFF1CC; color: #6B4400; }
-.cp-ot { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 4px; white-space: nowrap; }
-.cp-btn { border: 1px solid transparent; line-height: 1.3; }
+.cp-ot { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 3px; white-space: nowrap; }
+.cp-btn { border: 1px solid transparent; line-height: 1.3; font-size: 11px; padding: 2px 5px; }
 .cp-btn-principal { background: #0C4EA2; color: #fff; }
 .cp-btn-principal:hover { background: #0A3F84; }
 .cp-btn-discret { background: #fff; color: #3D4B5C; border-color: #C9D1DC; }
