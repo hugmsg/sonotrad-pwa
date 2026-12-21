@@ -1347,3 +1347,7 @@ button.fa-kpi { cursor: pointer; }
 .cp-doc-commande { background: #DCFCE7; color: #14532D; }
 .cp-doc-refuse { background: #EEF1F5; color: #5B6B7F; }
 .pb-action.cp-action { background: #F5A800; color: #1E293B; }
+
+/* Arrivées : supprimer une arrivée « Pas au Planning » (2026-12-21, admins) */
+.pb-arr-suppr { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; margin-left: 4px; border: 1px solid #F3C4C4; border-radius: 6px; background: #fff; color: #9B1C1C; cursor: pointer; vertical-align: middle; }
+.pb-arr-suppr:hover { background: #FDECEC; }

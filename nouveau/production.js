@@ -765,8 +765,44 @@ Object.assign(App, {
       <span class="pb-gris2">${_otEsc((pl && pl.lv) || '')}</span>
       <span class="pb-texte" title="${_otEsc(dest)}">${_otEsc(dest)}</span>
       <span>${ot}</span>
-      <span class="pb-docs">${docs}</span>
+      <span class="pb-docs">${docs}${admin && this._pbArrSupprimable(l) ? `<button type="button" class="pb-arr-suppr" onclick="App.prodSupprimerArrivee('${code}')" title="Supprimer cette arrivée (erreur de saisie, essai)" aria-label="Supprimer l'arrivée ${code}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6M10 11v6M14 11v6"/></svg></button>` : ''}</span>
     </div>`;
+  },
+
+  /* Suppression d'une arrivée depuis l'écran Arrivées (2026-12-21) : seulement une arrivée « Pas au Planning », sans
+     fiche OT, sans devis, sans commande / ordre d'expédition (erreur de saisie ou essai). Même action `delete_arrival`
+     que l'ancienne liste : ligne Arrivées, code du Masterfile, dossier Drive du module à la corbeille. */
+  _pbArrSupprimable(l) {
+    if (!l || !l.horsPlanning || l.parti || l.fiche) return false;
+    const c = String(l.code || '').toUpperCase();
+    if (S.pb.devisChf && S.pb.devisChf.get(c)) return false;
+    if (this._pbCdesIndex && this._pbCdesIndex().parCode.get(c)) return false;
+    return true;
+  },
+
+  async prodSupprimerArrivee(code) {
+    if (!this._otAdmin()) return;
+    const l = this._pbArrLignes().find(x => x.code === String(code).toUpperCase());
+    if (!this._pbArrSupprimable(l)) return this.toast('Cette arrivée ne peut plus être supprimée ici (au Planning, fiche OT, devis ou commande)', 6000);
+    const a = l.a;
+    const ok = await this._otConfirmer({ titre: 'Supprimer l’arrivée ' + l.code + ' ?',
+      texte: [a.type, a.numModule, a.agence].filter(Boolean).join(' · ') + ' — la ligne de l’onglet Arrivées est supprimée, le code '
+        + l.code + ' est retiré du Masterfile (il pourra resservir) et le dossier Drive du module (photos d’arrivée comprises) part à la corbeille. '
+        + 'À réserver aux erreurs de saisie et aux essais.',
+      ok: 'Supprimer l’arrivée', annuler: 'Annuler' });
+    if (!ok) return;
+    this.toast('⏳ Suppression…', 60000);
+    try {
+      await this._otPost({ action: 'delete_arrival', code: l.code }, 60000);
+      // Marquée « à chiffrer » à l'arrivée : la marque part avec elle
+      if (S.pb.aChiffrer && S.pb.aChiffrer.get(l.code)) {
+        try { const r = await this._otPost({ action: 'chf_a_chiffrer', retirer: [l.code] }, 60000); if (this._cpMaj) this._cpMaj({ a_chiffrer: r.a_chiffrer, devis: [...(S.pb.devisChf || new Map()).values()] }); }
+        catch (e) { this.toast('Arrivée supprimée, mais la marque « à chiffrer » reste : ' + e.message, 8000); }
+      }
+      S.arrivalsLoaded = false;
+      this.toast('✓ Arrivée ' + l.code + ' supprimée', 4000);
+    } catch (e) { this.toast('Suppression impossible : ' + e.message, 7000); }
+    this._pbArrCharger(true);
   },
 
   // Dossier depuis l'onglet Arrivées : le lien est sur le code de l'onglet Arrivées du Planning
@@ -1012,6 +1048,35 @@ Object.assign(App, {
       <button type="button" ${b.length ? 'disabled' : ''} onclick="App.prodRetirer('${_otEsc(d.code)}')"
         style="background:${b.length ? '#F1F5F9' : '#FDECEC'};color:${b.length ? '#94A3B8' : '#9B1C1C'};border:none;padding:12px;border-radius:10px;font-size:14px;font-weight:700;cursor:${b.length ? 'not-allowed' : 'pointer'};width:100%;">Retirer ${_otEsc(d.code)} du Planning</button>
     </div>`;
+  },
+
+  // Retrait groupé depuis la barre de sélection (2026-12-21) : même action `planning_retirer`, module par module
+  async prodSelRetirer() {
+    if (!this._pbPeutEtape()) return;
+    const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
+    const ok = lignes.filter(l => !l.parti && l.d && !this._pbRetraitBloquants(l.d).length);
+    const ecartes = lignes.length - ok.length;
+    if (!ok.length) return this.toast('Aucun module retirable : il faut un module où rien n’est encore fait', 5000);
+    const conf = await this._otConfirmer({ titre: 'Retirer ' + ok.length + ' module' + (ok.length > 1 ? 's' : '') + ' du Planning ?',
+      texte: ok.map(l => l.code).join(', ') + (ecartes ? ' — ' + ecartes + ' écarté' + (ecartes > 1 ? 's' : '') + ' (parti, ou déjà commencé, annoncé, avec commande ou LV)' : '')
+        + '. Les lignes sont supprimées du Planning ; les modules restent dans les Arrivées et pourront être rajoutés.',
+      ok: 'Retirer', annuler: 'Annuler' });
+    if (!conf) return;
+    let faits = 0; const echecs = [], avert = [];
+    for (const l of ok) {
+      this.toast('⏳ ' + (faits + echecs.length + 1) + ' / ' + ok.length + '…', 60000);
+      try {
+        const r = await this._otPost({ action: 'planning_retirer', code: l.d.code }, 60000);
+        S.deps = (S.deps || []).filter(x => x.code !== l.d.code);
+        S.pb.sel.delete(l.code);
+        (r.avertissements || []).forEach(x => avert.push(x));
+        faits++;
+      } catch (e) { echecs.push(l.code + ' (' + e.message + ')'); }
+    }
+    if (S.pb.arr) S.pb.arr.donnees = null;
+    this.toast('✓ ' + faits + ' retiré' + (faits > 1 ? 's' : '') + ' du Planning' + (echecs.length ? ' — échec : ' + echecs.join(', ') : ''), echecs.length ? 8000 : 4000);
+    if (avert.length) setTimeout(() => this.toast('⚠ ' + avert.join(' · '), 8000), 4200);
+    this._pbRendre();
   },
 
   async prodRetirer(code) {
@@ -1451,6 +1516,7 @@ Object.assign(App, {
       lv: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg>',
       parti: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
       mail: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+      retirer: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg>',
       ot: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
     };
     const actifs = lignes.filter(l => !l.parti);
@@ -1459,6 +1525,7 @@ Object.assign(App, {
       <b>${n} module${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}</b>
       ${etape ? bouton(actifs.length, 'App.prodSelEtape()', 'pb-action-etape', ic.etape + ' Changer d\'étape…', 'tous partis') : ''}
       ${etape ? bouton(actifs.length, 'App.prodSelTravaux()', '', ic.travaux + ' Modifier les travaux…', 'tous partis') : ''}
+      ${etape ? bouton(lignes.filter(l => !l.parti && l.d && !this._pbRetraitBloquants(l.d).length).length, 'App.prodSelRetirer()', '', ic.retirer + ' Retirer du Planning…', 'seul un module où rien n’est encore fait (aucune case, date, commande ni LV) peut être retiré') : ''}
       ${this._cpHtmlActionSel ? this._cpHtmlActionSel(lignes, bouton) : ''}
       ${bouton(lignes.filter(l => !l.fiche && !l.sansOt).length, 'App.prodSelPasDOt()', '', ic.croix + ' Pas d\'OT…', 'ils ont déjà une fiche OT ou sont déjà sans OT')}
       ${this._lvpPeut && this._lvpPeut() ? bouton(lignes.filter(l => !l.parti && !l.d.lv && !l.deCote).length, 'App.prodSelCreerLv()', 'pb-action-lv', ic.lv + ' Créer la LV…', 'déjà partis, déjà sur une LV ou de côté') : ''}
