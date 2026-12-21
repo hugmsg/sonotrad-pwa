@@ -772,6 +772,9 @@ span.pb-ot-sans { cursor: default; }
 .pb-actions { flex-shrink: 0; background: #0B2E5E; color: #FFFFFF; }
 .pb-actions-in { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 16px; font-size: 14px; }
 .pb-action { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 0; background: #FFFFFF; color: #9B1C1C; font-family: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.pb-action:disabled { opacity: .45; cursor: not-allowed; }
+.pb-action-off { display: inline-flex; }
+.pb-action-nb { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #0C4EA2; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
 .pb-action-discret { background: transparent; color: #FFFFFF; border: 1px solid rgba(255,255,255,.5); }
 /* Liste des fiches : étape au Planning (2026-11-18) — étiquette à bord, distincte de la pastille de la fiche */
 .sx-tag-planning { display: inline-block; font-size: 11px; font-weight: 700; border: 1px solid currentColor; border-radius: 4px; padding: 0 5px; margin-right: 2px; white-space: nowrap; }

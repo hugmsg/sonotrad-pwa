@@ -1440,18 +1440,42 @@ Object.assign(App, {
     }
     bar.hidden = !n;
     if (!n) { bar.innerHTML = ''; return; }
+    // Chaque bouton n'est actif que si au moins une ligne cochée s'y prête (mêmes règles que l'action) ; nombre de
+    // lignes concernées en pastille quand ce n'est pas toute la sélection ; grisé sinon, raison au survol (2026-12-21)
+    const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
+    const bouton = this._pbBoutonSel(lignes.length);
+    const ic = {
+      etape: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+      travaux: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg>',
+      croix: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+      lv: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg>',
+      parti: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>',
+      mail: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg>',
+      ot: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg>',
+    };
+    const actifs = lignes.filter(l => !l.parti);
+    const etape = this._pbPeutEtape();
     bar.innerHTML = `<div class="pb-actions-in">
       <b>${n} module${n > 1 ? 's' : ''} sélectionné${n > 1 ? 's' : ''}</b>
-      ${this._pbPeutEtape() ? `<button type="button" class="pb-action pb-action-etape" onclick="App.prodSelEtape()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg> Changer d'étape…</button>` : ''}
-      ${this._pbPeutEtape() ? `<button type="button" class="pb-action" onclick="App.prodSelTravaux()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 013 3L7 19l-4 1 1-4z"/></svg> Modifier les travaux…</button>` : ''}
-      ${this._cpHtmlActionSel ? this._cpHtmlActionSel() : ''}
-      <button type="button" class="pb-action" onclick="App.prodSelPasDOt()"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg> Pas d'OT…</button>
-      ${this._lvpPeut && this._lvpPeut() ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelCreerLv()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7"/><circle cx="7" cy="18" r="1.6"/><circle cx="17" cy="18" r="1.6"/></svg> Créer la LV…</button>` : ''}
-      ${this._pbPeutEtape() && App.prodSelParti ? `<button type="button" class="pb-action pb-action-lv" onclick="App.prodSelParti()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg> Marquer parti…</button>` : ''}
-      ${this._otAdmin() ? `<button type="button" class="pb-action pb-action-mail" onclick="App.prodSelMailDispo()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg> Mail de dispo…</button>` : ''}
-      ${this._otAdmin() ? `<button type="button" class="pb-action pb-action-mail" onclick="App.prodSelEnvoyerOt()"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 2L11 13"/><path d="M22 2l-7 20-4-9-9-4 20-7z"/></svg> Envoyer les OT…</button>` : ''}
+      ${etape ? bouton(actifs.length, 'App.prodSelEtape()', 'pb-action-etape', ic.etape + ' Changer d\'étape…', 'tous partis') : ''}
+      ${etape ? bouton(actifs.length, 'App.prodSelTravaux()', '', ic.travaux + ' Modifier les travaux…', 'tous partis') : ''}
+      ${this._cpHtmlActionSel ? this._cpHtmlActionSel(lignes, bouton) : ''}
+      ${bouton(lignes.filter(l => !l.fiche && !l.sansOt).length, 'App.prodSelPasDOt()', '', ic.croix + ' Pas d\'OT…', 'ils ont déjà une fiche OT ou sont déjà sans OT')}
+      ${this._lvpPeut && this._lvpPeut() ? bouton(lignes.filter(l => !l.parti && !l.d.lv && !l.deCote).length, 'App.prodSelCreerLv()', 'pb-action-lv', ic.lv + ' Créer la LV…', 'déjà partis, déjà sur une LV ou de côté') : ''}
+      ${etape && App.prodSelParti ? bouton(lignes.filter(l => !l.parti && !l.deCote).length, 'App.prodSelParti()', 'pb-action-lv', ic.parti + ' Marquer parti…', 'déjà partis ou de côté') : ''}
+      ${this._otAdmin() ? bouton(lignes.filter(l => !l.parti && !l.deCote && !(l.chiffrage && l.chiffrage.attente)).length, 'App.prodSelMailDispo()', 'pb-action-mail', ic.mail + ' Mail de dispo…', 'partis, de côté ou devis pas encore accepté') : ''}
+      ${this._otAdmin() ? bouton(lignes.filter(l => l.fiche && l.fiche.statut === 'validee' && l.fiche.documents).length, 'App.prodSelEnvoyerOt()', 'pb-action-mail', ic.ot + ' Envoyer les OT…', 'il faut une fiche OT validée avec ses documents') : ''}
       <button type="button" class="pb-action pb-action-discret" onclick="App.prodSelVider()">Tout désélectionner</button>
     </div>`;
+  },
+
+  // Fabrique de boutons de la barre de sélection : bouton(nb lignes concernées, onclick, classe, libellé, raison si 0)
+  _pbBoutonSel(total) {
+    return (nb, action, classe, libelle, raison) => {
+      const cl = 'pb-action' + (classe ? ' ' + classe : '');
+      if (!nb) return `<span class="pb-action-off" title="${_otEsc('Aucun module coché ne s’y prête' + (raison ? ' : ' + raison : ''))}"><button type="button" class="${cl}" disabled>${libelle}</button></span>`;
+      return `<button type="button" class="${cl}" onclick="${action}"${nb < total ? ` title="${nb} module${nb > 1 ? 's' : ''} sur ${total} concerné${nb > 1 ? 's' : ''} ; les autres seront laissés de côté"` : ''}>${libelle}${nb < total ? ` <span class="pb-action-nb">${nb}</span>` : ''}</button>`;
+    };
   },
 
   // Envoi des OT à LOXAM pour les modules cochés (2026-11-23) : mêmes aperçu et envoi direct que Reconditionnement

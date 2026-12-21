@@ -58,6 +58,10 @@ Object.assign(App, {
       html = admin ? b('Accepté', `App.cpStatut('${code}', 'commande')`, 'cp-btn-ok', 'Devis ' + this._cpNum(dv) + ' accepté par LOXAM : le matériel passe en « À démarrer »')
                    + b('Refusé', `App.cpStatut('${code}', 'refuse')`, 'cp-btn-non', 'Devis ' + this._cpNum(dv) + ' refusé par LOXAM')
                    : '<span class="cp-etat">Devis envoyé</span>';
+    } else if (dv && dv.statut === 'brouillon' && admin && dv.pdf) {
+      // PDF fait : envoi direct à LOXAM (aperçu, destinataires modifiables), sans repasser par l'éditeur (2026-12-21)
+      html = b('Envoyer', `App.cpEnvoyer('${code}')`, 'cp-btn-principal', 'Envoyer le devis ' + this._cpNum(dv) + ' à LOXAM (aperçu du mail avant l’envoi)')
+           + b('Reprendre', `App.cpChiffrer('${code}')`, 'cp-btn-discret', 'Modifier le devis en brouillon ' + this._cpNum(dv)) + ignorer;
     } else if (dv && dv.statut === 'brouillon') {
       html = (peut ? b('Reprendre', `App.cpChiffrer('${code}')`, 'cp-btn-principal', 'Continuer le devis en brouillon ' + this._cpNum(dv)) : '<span class="cp-etat">Devis en cours</span>') + ignorer;
     } else if (dv && dv.statut === 'refuse') {
@@ -121,15 +125,26 @@ Object.assign(App, {
     if (S.view === 'prod-bureau') this._pbRendre();
   },
 
-  // Barre de sélection : « Mettre à chiffrer » (ou « Retirer du chiffrage » si toute la sélection est à chiffrer)
-  _cpHtmlActionSel() {
+  // Envoi du devis (brouillon avec PDF) depuis la colonne OT : même aperçu / envoi que l'éditeur (chfEnvoyer)
+  async cpEnvoyer(code) {
+    if (!this._otAdmin()) return;
+    const C = this._chfEtat();
+    if (!C.devis) { this.toast('⏳ Chargement des devis…', 20000); await this._chfCharger(true); }
+    const dv = this._chfDevisDe(code);
+    if (!dv || dv.statut !== 'brouillon' || !dv.pdf) return this.toast('Devis avec PDF introuvable pour ' + code + ' — Actualiser', 6000);
+    await this.chfEnvoyer([Number(dv.id)]);
+    if (S.view === 'prod-bureau') this._pbRendre();
+  },
+
+  // Barre de sélection : « Mettre à chiffrer » et / ou « Retirer du chiffrage », selon les lignes cochées
+  // (même règles que cpSelMarquer / cpSelRetirer) ; rendu par _pbBoutonSel de production.js (2026-12-21)
+  _cpHtmlActionSel(lignes, bouton) {
     if (!this._pbPeutEtape() || !Array.isArray(S.pb.fiches)) return '';
-    const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code) && !l.parti);
-    if (!lignes.length) return '';
-    const tous = lignes.every(l => l.chiffrage && l.chiffrage.marque);
-    return tous
-      ? '<button type="button" class="pb-action" onclick="App.cpSelRetirer()">Retirer du chiffrage</button>'
-      : '<button type="button" class="pb-action cp-action" onclick="App.cpSelMarquer()">Mettre à chiffrer</button>';
+    const marques = lignes.filter(l => l.chiffrage && l.chiffrage.marque);
+    const aMarquer = lignes.filter(l => !l.parti && !(l.chiffrage && l.chiffrage.marque) && !l.fiche && !l.sansOt);
+    return (marques.length ? bouton(marques.length, 'App.cpSelRetirer()', '', 'Retirer du chiffrage', '') : '')
+      + bouton(aMarquer.length, 'App.cpSelMarquer()', 'cp-action', 'Mettre à chiffrer',
+               'partis, déjà à chiffrer, avec fiche OT ou Pas d’OT');
   },
 
   async cpSelMarquer() {
