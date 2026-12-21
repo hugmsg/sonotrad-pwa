@@ -488,8 +488,110 @@ Object.assign(App, {
           <span class="sx-stk-nom">${_otEsc(this._stkArticle(m.ref)?.description || '')}</span>
           <b>${t === 'entrée' ? '+' : t === 'inventaire' ? '= ' : '−'}${this._stkNombre(m.qty)}</b></div>`).join('')}
         ${op.note && t !== 'pose' ? `<span class="sx-aide">Note : ${_otEsc(op.note)}</span>` : ''}
+        ${t !== 'pose' && !op._consolidated && op.items.length && op.items.every(m => m.id) ? `<div class="sx-stk-op-actions">
+          <button type="button" class="sx-btn sx-btn-second" onclick="App.stkModifierOp('${encodeURIComponent(op.key)}')">Modifier…</button>
+          <button type="button" class="sx-btn sx-btn-discret sx-stk-annuler" onclick="App.annulerOperation('${encodeURIComponent(op.key)}')">Annuler l’opération</button>
+        </div>` : ''}
       </div>` : ''}
     </article>`;
+  },
+
+  /* ─ Modifier une opération enregistrée (2026-12-21) : note (n° de BL…), quantités, lignes retirées ─ */
+  async stkModifierOp(cle) {
+    const key = decodeURIComponent(cle);
+    const op = this._groupMovements(S.historyData || []).find(o => o.key === key);
+    if (!op) { this.toast('Opération introuvable — rechargez l’historique'); return; }
+    const t = op.type, inv = t === 'inventaire';
+    const choix = await new Promise(resolve => {
+      const voile = document.createElement('div');
+      voile.className = 'sx-voile';
+      voile.innerHTML = `<div class="sx-fenetre sx-stk-modif" role="dialog" aria-modal="true" aria-labelledby="stk-mod-titre">
+        <h3 id="stk-mod-titre">Modifier ${_otEsc(STK_TYPES[t]?.nom?.toLowerCase() || t)} du ${_otEsc(this._stkJour(op.date))} à ${_otEsc(this._stkHeure(op.date))}</h3>
+        <label for="stk-mod-note" class="sx-label">Note (n° de BL, destination…)</label>
+        <input id="stk-mod-note" class="sx-champ" type="text" autocomplete="off" value="${_otEsc(op.note || '')}">
+        <table class="sx-stk-modif-table"><thead><tr><th scope="col">Réf.</th><th scope="col">Quantité</th><th scope="col">Retirer</th></tr></thead><tbody>
+        ${op.items.map(m => `<tr data-id="${Number(m.id)}" data-ref="${_otEsc(m.ref)}">
+          <td><b>${_otEsc(m.ref)}</b><span class="sx-aide">${_otEsc(this._stkArticle(m.ref)?.description || '')}</span></td>
+          <td><label class="sx-sr" for="stk-mod-q-${Number(m.id)}">Quantité ${_otEsc(m.ref)}</label>
+            <input id="stk-mod-q-${Number(m.id)}" class="sx-champ sx-stk-modif-q" type="text" inputmode="decimal" autocomplete="off" value="${_otEsc(String(m.qty).replace('.', ','))}"></td>
+          <td><input type="checkbox" class="sx-stk-modif-ret" aria-label="Retirer la ligne ${_otEsc(m.ref)}"></td></tr>`).join('')}
+        </tbody></table>
+        <span class="sx-aide">Le stock est recalculé. L’ancienne version est gardée (qui, quand).</span>
+        <p class="sx-stk-modif-erreur" role="alert"></p>
+        <div class="sx-fenetre-boutons">
+          <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
+          <button type="button" class="sx-btn sx-btn-principal" data-r="1">Enregistrer</button>
+        </div></div>`;
+      const err = voile.querySelector('.sx-stk-modif-erreur');
+      const lire = () => {
+        const lignes = [];
+        for (const tr of voile.querySelectorAll('tbody tr')) {
+          const id = Number(tr.dataset.id), ret = tr.querySelector('.sx-stk-modif-ret').checked;
+          if (ret) { lignes.push({ id, retirer: true }); continue; }
+          const brut = tr.querySelector('.sx-stk-modif-q').value.replace(/\s/g, '').replace(',', '.');
+          const q = Number(brut);
+          if (brut === '' || isNaN(q) || q < 0 || (!inv && q === 0)) return { erreur: 'Quantité invalide pour ' + tr.dataset.ref + (inv ? '' : ' (plus de 0, ou cocher « Retirer »)') };
+          lignes.push({ id, qty: q });
+        }
+        if (lignes.every(l => l.retirer)) return { erreur: 'Toutes les lignes sont retirées : utilisez « Annuler l’opération ».' };
+        return { lignes, note: voile.querySelector('#stk-mod-note').value.trim() };
+      };
+      const fin = r => { voile.remove(); resolve(r); };
+      voile.addEventListener('click', e => {
+        if (e.target === voile) return fin(null);
+        const b = e.target.closest('[data-r]');
+        if (!b) return;
+        if (b.dataset.r === '0') return fin(null);
+        const r = lire();
+        if (r.erreur) { err.textContent = r.erreur; return; }
+        fin(r);
+      });
+      document.body.appendChild(voile);
+      voile.querySelector('#stk-mod-note').focus();
+    });
+    if (!choix) return;
+    const avant = new Map(op.items.map(m => [m.id, m]));
+    const change = choix.note !== (op.note || '') || choix.lignes.some(l => l.retirer || Number(l.qty) !== Number(avant.get(l.id).qty));
+    if (!change) { this.toast('Rien n’a changé'); return; }
+    const ts = Math.floor(new Date(op.date).getTime() / 2000), cleApres = ts + '|' + t + '|' + choix.note;
+    let data;
+    try {
+      const fd = new FormData();
+      fd.append('payload', JSON.stringify({ action: 'stock_modifier_operation', ids: op.items.map(m => m.id),
+        note: choix.note, lignes: choix.lignes, cleAvant: key, cleApres }));
+      const r = await _fetchWithTimeout(S.apiUrl, { method: 'POST', body: fd }, 30000);
+      data = await r.json();
+    } catch (e) { this.toast('Erreur réseau : ' + e.message, 5000); return; }
+    if (data.status !== 'ok') { this.toast('Modification impossible : ' + (data.error || 'erreur'), 6000); return; }
+    // Historique : mouvements remplacés par ceux du serveur
+    const neufs = new Map((data.mouvements || []).map(m => [m.id, m]));
+    S.historyData = S.historyData.map(m => avant.has(m.id) ? neufs.get(m.id) : m).filter(Boolean);
+    if (Array.isArray(S.stockRecentMvs)) S.stockRecentMvs = S.stockRecentMvs.map(m => avant.has(m.id) ? neufs.get(m.id) : m).filter(Boolean);
+    S.historyOps = this._groupMovements(S.historyData);
+    if (this._buildPoseHistory) this._buildPoseHistory();
+    if (S.lvLinks && S.lvLinks[key] && cleApres !== key) { S.lvLinks[cleApres] = S.lvLinks[key]; delete S.lvLinks[key]; }
+    S.stk.hist.ouvert = cleApres;
+    // Quantités en stock
+    if (inv) {
+      try {
+        const rc = await _fetchWithTimeout(S.apiUrl + '?action=stock_catalog', {}, 40000);
+        const dc = await rc.json();
+        if (dc.status === 'ok') S.stockData = dc.data || [];
+      } catch (e) { /* relu au prochain chargement */ }
+    } else {
+      const sens = t === 'entrée' ? 1 : -1;
+      avant.forEach((m, id) => {
+        const item = (S.stockData || []).find(i => i.ref === m.ref);
+        if (!item || item.qte === null) return;
+        const apres = neufs.get(id);
+        item.qte += sens * ((apres ? Number(apres.qty) : 0) - Number(m.qty));
+        item.stockStatus = item.seuil !== null ? (item.qte >= item.seuil ? 'ok' : 'low') : 'ok';
+      });
+    }
+    S.analyticsLoaded = false;
+    S.dashboardLoaded = false;
+    this.toast('✓ Opération modifiée', 3000);
+    this._stockRafraichirVues();
   },
 
   stkBasculerOp(cle) {

@@ -1364,3 +1364,14 @@ button.fa-kpi { cursor: pointer; }
 .cp-mt-devis { background: #DCFCE7; color: #14532D; }
 .cp-mt-modifie { background: #FFEDD5; color: #7C2D12; }
 .sx-label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: #1E293B; }
+
+/* Stock : modifier une opération de l'historique (2026-12-21) */
+.sx-stk-op-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.sx-stk-annuler { color: #B91C1C; }
+.sx-stk-modif { max-width: 560px; }
+.sx-stk-modif-table { width: 100%; border-collapse: collapse; margin: 12px 0 6px; }
+.sx-stk-modif-table th { text-align: left; font-size: 12px; color: #64748B; padding: 4px 6px; }
+.sx-stk-modif-table td { padding: 6px; border-top: 1px solid #E2E8F0; vertical-align: middle; }
+.sx-stk-modif-table td .sx-aide { display: block; }
+.sx-stk-modif-q { width: 90px; }
+.sx-stk-modif-erreur { color: #B91C1C; font-size: 13px; margin: 4px 0 0; min-height: 1em; }
