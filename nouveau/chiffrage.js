@@ -250,13 +250,22 @@ Object.assign(App, {
   },
 
   // Nouveau devis pour un matériel reçu ; s'il en a déjà un en cours, on l'ouvre
-  chfChiffrer(code) {
+  async chfChiffrer(code) {
     const C = this._chfEtat();
     const d = this._chfDevisDe(code);
     if (d && (d.statut === 'brouillon' || d.statut === 'envoye')) return this.chfOuvrirDevis(d.id);
     const m = (C.materiels || []).find(x => x.code === code);
     if (!m) return this.toast('Matériel introuvable');
-    const modele = this._chfModele(m.type);
+    // Type choisi au premier chiffrage (2026-12-21) : repris ensuite par un nouveau devis et par la fiche OT (+ Fiche)
+    let modele = d && d.modele;
+    if (!modele) {
+      const marque = S.pb && S.pb.aChiffrer && S.pb.aChiffrer.get(String(code).toUpperCase());
+      modele = await this._otDemanderType({ code: m.code, numero_module: m.numModule, type_module: m.type }, {
+        titre: 'Type de matériel à chiffrer', propose: (marque && marque.modele) || this._chfModele(m.type),
+        note: 'Proposé d’après ' + (marque && marque.modele ? 'l’arrivée' : 'le modèle du Planning') + (m.type ? ' (' + m.type + ')' : '')
+          + '. Ce type sera repris pour la fiche OT : il ne se redemande plus ensuite.' });
+      if (!modele) return;
+    }
     C.edit = { id: null, code_planning: m.code, numero_parc: m.numModule || '', type_materiel: m.type || '', modele,
                agence: m.agence || '', remarque: '', sel: {}, prix: {}, statut: 'brouillon', modifie: false };
     this.go('chf-devis');
