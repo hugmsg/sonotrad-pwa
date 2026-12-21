@@ -221,6 +221,7 @@ const App = {
     if (view === 'chf-liste')     this._chfCharger();
     if (view === 'cmd-recues')    this._cmdCharger();
     if (view === 'fact-partis')   this._faCharger();
+    if (view === 'stats-recond')  this._stCharger();
     if (view === 'prod-fiche')    this._fmRendre();
     if (view === 'prod-lot')      this._lotRendre();
     if (view === 'chf-devis')     this._chfRendreDevis();
@@ -411,6 +412,8 @@ const App = {
     if (lxCmdCard) lxCmdCard.style.display = isAdmin || acts.includes('loxam') ? '' : 'none';
     const lxFactCard = document.getElementById('lxmenu-fact-card');   // Partis · Facturation : admins (2026-12-08)
     if (lxFactCard) lxFactCard.style.display = isAdmin ? '' : 'none';
+    const lxStatsCard = document.getElementById('lxmenu-stats-card');   // Statistiques : comptes autorisés côté serveur (2026-12-21)
+    if (lxStatsCard) lxStatsCard.style.display = isAdmin && S.currentUser?.stats ? '' : 'none';
     // Menu LOXAM sur 2 colonnes : seule la dernière carte, si elle est seule sur sa ligne, prend toute la largeur
     // (2026-12-07 : la carte Commandes, toujours en pleine largeur, laissait un trou à côté de Chiffrage)
     const lxCartes = [...document.querySelectorAll('#lxmenu-grid .activity-card')];
@@ -493,8 +496,8 @@ const App = {
       const d = await r.json();
       if (d.status !== 'ok' || !S.currentUser || !Array.isArray(d.activites)) return;
       const u = S.currentUser;
-      if (u.role === d.role && JSON.stringify(u.activites || []) === JSON.stringify(d.activites)) return;
-      u.role = d.role; u.activites = d.activites;
+      if (u.role === d.role && JSON.stringify(u.activites || []) === JSON.stringify(d.activites) && !!u.stats === !!d.stats) return;
+      u.role = d.role; u.activites = d.activites; u.stats = !!d.stats;
       localStorage.setItem('snt_user', JSON.stringify(u));
       this._render();
     } catch (e) { /* hors ligne : on garde les accès connus */ }
