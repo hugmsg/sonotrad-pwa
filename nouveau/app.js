@@ -880,6 +880,20 @@ const App = {
   },
 
   /* ─ Toast ─ */
+  /** Ouvre un lien (PDF en mémoire « blob: » ou adresse) dans un onglet (21/12). Par un LIEN cliqué, pas par
+   *  window.open : vérifié dans Chrome le 21/12, window.open était bloqué (pop-up) alors qu'un lien s'ouvre.
+   *  À appeler pendant le clic (sinon le navigateur peut le bloquer aussi). Blob : sans « noopener ». */
+  _ouvrirOnglet(url) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank';
+    a.rel = /^blob:/.test(url) ? 'opener' : 'noopener';
+    a.setAttribute('data-onglet', '');                 // jamais intercepté par l'aperçu des PDF Drive
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+
   /** Onglet refusé par le navigateur (fenêtres surgissantes bloquées, 21/12 : dossier de Production « rien ne s'ouvre ») :
    *  on propose le lien à cliquer, un vrai clic sur un lien n'est jamais bloqué. */
   _lienSecours(url, libelle) {
@@ -892,7 +906,7 @@ const App = {
         pop-up pour ce site (icône à droite de la barre d’adresse).</p>
       <div class="sx-fenetre-boutons">
         <button type="button" class="sx-btn sx-btn-discret" data-fermer>Fermer</button>
-        <a class="sx-btn sx-btn-principal" href="${esc(url)}" target="_blank" rel="noopener" data-fermer>Ouvrir</a>
+        <a class="sx-btn sx-btn-principal" href="${esc(url)}" target="_blank" rel="${/^blob:/.test(url) ? 'opener' : 'noopener'}" data-onglet data-fermer>Ouvrir</a>
       </div></div>`;
     voile.addEventListener('click', e => { if (e.target === voile || e.target.closest('[data-fermer]')) setTimeout(() => voile.remove(), 0); });
     document.body.appendChild(voile);

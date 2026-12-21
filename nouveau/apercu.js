@@ -53,10 +53,10 @@ Object.assign(App, {
     voile.addEventListener('click', e => {
       if (e.target === voile || e.target.closest('[data-fermer]')) return fermer();
       if (!e.target.closest('[data-onglet]')) return;
-      if (o.url) return window.open(o.url, '_blank', 'noopener');
+      if (o.url) return App._ouvrirOnglet(o.url, o.titre || 'PDF');
       if (!b64) return;
       const url = URL.createObjectURL(new Blob([_cdeOctets(b64)], { type: 'application/pdf' }));
-      window.open(url, '_blank', 'noopener');
+      App._ouvrirOnglet(url, o.titre || 'PDF');
       setTimeout(() => URL.revokeObjectURL(url), 120000);
     });
     document.body.appendChild(voile);

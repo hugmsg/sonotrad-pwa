@@ -639,8 +639,8 @@ Object.assign(App, {
 
   _expVoirPdf(it) {
     const url = URL.createObjectURL(new Blob([_cdeOctets(it.b64)], { type: 'application/pdf' }));
-    window.open(url, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this._ouvrirOnglet(url, 'Ordre d’expédition');
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
   },
 
   async expCorriger(id) {

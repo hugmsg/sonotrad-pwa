@@ -661,8 +661,8 @@ Object.assign(App, {
     const it = S.cde.imp.items.find(x => x.id === id);
     if (!it) return;
     const url = URL.createObjectURL(new Blob([_cdeOctets(it.b64)], { type: 'application/pdf' }));
-    window.open(url, '_blank', 'noopener');
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    this._ouvrirOnglet(url, 'Bon de commande');
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
   },
 
   async cdeAbandonner() {

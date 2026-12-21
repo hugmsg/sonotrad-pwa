@@ -156,7 +156,7 @@ Object.assign(App, {
       if (e.target === voile || e.target.closest('[data-fermer]')) return voile.remove();
       if (e.target.closest('[data-onglet]') && b64) {
         const url = URL.createObjectURL(new Blob([_cdeOctets(b64)], { type: 'application/pdf' }));
-        window.open(url, '_blank', 'noopener');
+        App._ouvrirOnglet(url, 'PDF reçu');
         setTimeout(() => URL.revokeObjectURL(url), 120000);
       }
     });
