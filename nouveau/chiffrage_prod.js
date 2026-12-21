@@ -102,6 +102,18 @@ Object.assign(App, {
     return `<span class="${dv.statut === 'refuse' ? 'cp-barre' : dv.statut === 'brouillon' ? 'pb-gris2' : ''}" title="Montant du devis ${_otEsc(dv.numero)}">${_otEuros(dv.total_ht)}</span>`;
   },
 
+  // Colonne Montant, fiche OT d'un module / container accepté sur devis (2026-12-21) : vert = montant du devis,
+  // orange = montant modifié (devis, raison, qui, quand au survol)
+  _cpHtmlMontantFiche(f) {
+    const md = f.montant_devis, fo = md && md.force;
+    if (!md) return '';
+    const jour = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('fr-FR') : ''; };
+    const titre = fo ? 'Montant modifié : devis ' + md.numero + ' accepté à ' + _otEuros(md.total_ht) + ' → ' + _otEuros(fo.montant)
+                       + ' par ' + (fo.par || '?') + ' le ' + jour(fo.le) + ' : « ' + (fo.raison || '') + ' »'
+                     : 'Montant du devis ' + md.numero + ' accepté par LOXAM';
+    return `<span class="cp-mt ${fo ? 'cp-mt-modifie' : 'cp-mt-devis'}" title="${_otEsc(titre)}">${_otEuros(f.total_ht)}</span>`;
+  },
+
   /* ─ Actions ─ */
 
   // Ouvre l'éditeur de chiffrage.js (devis en cours, sinon nouveau) ; « Retour » ramène ici

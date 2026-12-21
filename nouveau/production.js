@@ -512,7 +512,7 @@ Object.assign(App, {
       <span>${liv}</span>
       <span class="pb-ot-cell">${ot}</span>
       <span>${this._pbHtmlStock(f)}</span>
-      <span class="pb-droite pb-montant">${admin && f && f.total_ht !== undefined && f.total_ht !== null && f.statut !== 'brouillon' ? _otEuros(f.total_ht) : (this._cpHtmlMontant ? this._cpHtmlMontant(l, admin) : '')}</span>
+      <span class="pb-droite pb-montant">${admin && f && f.montant_devis && this._cpHtmlMontantFiche ? this._cpHtmlMontantFiche(f) : admin && f && f.total_ht !== undefined && f.total_ht !== null && f.statut !== 'brouillon' ? _otEuros(f.total_ht) : (this._cpHtmlMontant ? this._cpHtmlMontant(l, admin) : '')}</span>
       <span class="pb-docs">${docs}</span>
     </div>`;
   },

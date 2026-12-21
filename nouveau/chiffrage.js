@@ -149,7 +149,7 @@ Object.assign(App, {
     const d = this._chfDevisDe(m.code);
     const action = d
       ? `<button type="button" class="sx-btn sx-btn-discret ch-btn" onclick="App.chfOuvrirDevis(${Number(d.id)})">${_otEsc(_chfNumero(d))}</button>`
-      : `<button type="button" class="sx-btn ${indicatif ? 'sx-btn-discret' : 'sx-btn-principal'} ch-btn" onclick="App.chfChiffrer('${_otEsc(m.code)}')">Chiffrer${indicatif && quoi !== 'Établi' ? ' (indicatif)' : ''}</button>`;
+      : `<button type="button" class="sx-btn ${indicatif ? 'sx-btn-discret' : 'sx-btn-principal'} ch-btn" onclick="App.chfChiffrer('${_otEsc(m.code)}')">Chiffrer</button>`;
     return `<div class="ch-ligne">
       <div class="ch-ligne-txt">
         <div class="ch-ligne-titre"><b>${_otEsc(quoi)} ${_otEsc(m.numModule || '—')}</b><span class="ch-code">${_otEsc(m.code)}</span></div>
@@ -169,7 +169,7 @@ Object.assign(App, {
     const l = (C.materiels || []).filter(m => !deja.has(m.code) && this._chfQ([m.numModule, m.code, m.agence])).slice(0, 15);
     if (!l.length) return '';
     return `<h2 class="sx-h2 ch-h2">Autres matériels reçus</h2>
-      <p class="sx-aide">Un module ou un container se chiffre à titre indicatif, à la demande de LOXAM : son OT gardera son montant normal.</p>
+      <p class="sx-aide">Un module ou un container se chiffre à la demande de LOXAM : une fois le devis accepté, son OT en reprend le montant.</p>
       <div class="sx-carte">${l.map(m => this._chfHtmlMateriel(m, true)).join('')}</div>`;
   },
 
@@ -188,7 +188,7 @@ Object.assign(App, {
         return `<tr class="${d.statut === 'annule' ? 'cd-annulee' : ''}">
           <td class="cd-case">${coche ? `<input type="checkbox" ${C.sel.has(d.id) ? 'checked' : ''} aria-label="Sélectionner ${_otEsc(_chfNumero(d))}" onclick="App.chfSel(${Number(d.id)}, this.checked)">` : ''}</td>
           <td><a href="#" class="ch-num" onclick="App.chfOuvrirDevis(${Number(d.id)});return false;">${_otEsc(_chfNumero(d))}</a></td>
-          <td><b>${_otEsc(CHF_QUOI[d.modele] || '')} ${_otEsc(d.numero_parc || '')}</b> <span class="ch-code">${_otEsc(d.code_planning)}</span>${d.modele !== 'etabli' ? ' <span class="sx-aide">indicatif</span>' : ''}</td>
+          <td><b>${_otEsc(CHF_QUOI[d.modele] || '')} ${_otEsc(d.numero_parc || '')}</b> <span class="ch-code">${_otEsc(d.code_planning)}</span></td>
           <td>${_otEsc(d.agence || '')}</td>
           <td><span class="ch-statut ch-statut-${_otEsc(d.statut)}">${_otEsc(CHF_STATUTS[d.statut] || d.statut)}</span>${d.statut === 'brouillon' && !d.pdf && admin ? ' <span class="sx-aide">sans PDF</span>' : ''}${d.commande_ref ? '<div class="sx-aide">cde ' + _otEsc(d.commande_ref) + '</div>' : ''}</td>
           ${admin ? `<td class="cd-num">${_chfEuros(d.total_ht)}</td>` : ''}
@@ -348,7 +348,7 @@ Object.assign(App, {
 
     const suivant = d && !e.modifie ? this._chfSuivant() : null;
     const bandeaux = [
-      e.modele !== 'etabli' ? `<div class="sx-bandeau sx-bandeau-attention">Chiffrage <b>à titre indicatif</b> (${_otEsc(quoi.toLowerCase())}) : l’OT de ce ${_otEsc(quoi.toLowerCase())} gardera son montant normal.</div>` : '',
+      e.modele !== 'etabli' ? `<div class="sx-bandeau">Devis de ${_otEsc(quoi.toLowerCase())} : une fois accepté par LOXAM, l’OT de ce ${_otEsc(quoi.toLowerCase())} reprendra ce montant (modifiable au contrôle, avec une raison).</div>` : '',
       d && d.statut === 'envoye' && modif ? '<div class="sx-bandeau sx-bandeau-info">Devis déjà envoyé : une modification le fait repartir en brouillon avec l’indice suivant (' + _otEsc(d.indice ? String.fromCharCode(d.indice.charCodeAt(0) + 1) : 'B') + ').</div>' : '',
       d && !modif ? `<div class="sx-bandeau sx-bandeau-info">Devis ${_otEsc(CHF_STATUTS[d.statut].toLowerCase())}${d.statut_le ? ' le ' + _otEsc(_chfDateCourte(d.statut_le)) : ''}${d.statut_par ? ' par ' + _otEsc(d.statut_par) : ''}${d.motif ? ' — ' + _otEsc(d.motif) : ''} : il ne se modifie plus.</div>` : '',
       ecart ? `<div class="sx-bandeau sx-bandeau-attention">Aux tarifs actuels, ce devis fait ${_chfEuros(calc.ht)} HT (enregistré à ${_chfEuros(d.total_ht)}). L’enregistrer applique les nouveaux tarifs.</div>` : '',
@@ -761,7 +761,7 @@ Object.assign(App, {
     const BLEU = [12, 78, 162], NAVY = [10, 47, 102], JAUNE = [245, 168, 0], GRIS = [107, 116, 128], PALE = [238, 243, 250];
     const W = 210, M = 16, CO = CHF_SOCIETE;
     const quoi = CHF_QUOI[d.modele] || 'Établi';
-    const indicatif = d.modele !== 'etabli';
+    const indicatif = false;   // 2026-12-21 : un devis de module / container n'est plus indicatif (l'OT reprend le devis accepté)
     const lignes = (d.lignes || []).filter(l => (l.mo || l.pc));
     const mo = Number(d.total_mo) || 0, pc = Number(d.total_pieces) || 0, ht = Number(d.total_ht) || 0;
     const taux = Number(d.taux_tva) || CHF_TVA;

@@ -2073,10 +2073,90 @@ Object.assign(App, {
     const tot = document.getElementById('ot-ctrl-total');
     if (tot) tot.textContent = aJour ? _otEuros(S.ot.fiche.total_ht ?? t.total) + ' HT' : 'calcul…';
     const det = document.getElementById('ot-ctrl-detail');
+    // Module / container accepté sur devis (2026-12-21) : montant du devis, en vert ; calcul des lignes pour information
+    if (tot) tot.closest('section')?.classList.toggle('sx-montant-devis', !!this._otMontantDevis(S.ot.fiche));
+    if (det && this._otMontantDevis(S.ot.fiche)) { det.innerHTML = aJour ? this._otHtmlMontantDevis(S.ot.fiche) : 'Recalcul par le serveur…'; return; }
     const maj = String(S.ot.tarifs?.parametres?.majoration_pieces ?? 1.1).replace('.', ',');
     if (det) det.textContent = aJour
       ? `MO des lignes ${_otEuros(t.mo_lignes)} + main-d'œuvre pièces ${_otEuros(t.mo_pieces)} (pièces sanitaire ${_otEuros(t.somme_pieces)} + 0,50, × ${maj}, arrondi au 0,50)`
       : 'Recalcul par le serveur à l\'enregistrement…';
+  },
+
+  /* ─ Montant repris du devis accepté (module / container, 2026-12-21, phase 2 du chiffrage) ─ */
+  _otMontantDevis(f) {
+    const t = f && f.totaux;
+    return t && (t.source === 'devis' || t.source === 'modifie') ? t : null;
+  },
+
+  _otHtmlMontantDevis(f) {
+    const t = this._otMontantDevis(f);
+    if (!t) return '';
+    const dv = t.devis || {}, fo = t.force;
+    const jour = iso => { const d = iso ? new Date(iso) : null; return d && !isNaN(d) ? d.toLocaleDateString('fr-FR') : ''; };
+    const ecart = Math.round(((Number(t.calcule) || 0) - (Number(t.total) || 0)) * 100) / 100;
+    const peut = this._otAdmin() && ['brouillon', 'a_valider'].includes(f.statut);
+    return `<span class="sx-md-ligne">${fo
+        ? `<b>Montant modifié</b> — devis ${_otEsc(dv.numero || '')} accepté à ${_otEuros(dv.total_ht)} ; « ${_otEsc(fo.raison || '')} » (${_otEsc(fo.par || '')}, ${_otEsc(jour(fo.le))})`
+        : `Devis ${_otEsc(dv.numero || '')} accepté${dv.accepte_le ? ' le ' + _otEsc(jour(dv.accepte_le)) : ''}`}</span>
+      <span class="sx-md-ligne">Calculé d’après les lignes : ${_otEuros(t.calcule)} — pour information, non facturé${ecart
+        ? ` <span class="sx-md-ecart">${ecart > 0 ? '+' : '−'}${_otEuros(Math.abs(ecart))} par rapport au montant de l’OT</span>` : ''}</span>
+      ${peut ? `<span class="sx-md-actions"><button type="button" class="sx-btn sx-btn-second sx-md-btn" onclick="App.otModifierMontant()">Modifier le montant…</button>${fo
+        ? `<button type="button" class="sx-btn sx-btn-discret sx-md-btn" onclick="App.otModifierMontant(true)">Revenir au devis (${_otEuros(dv.total_ht)})</button>` : ''}</span>` : ''}`;
+  },
+
+  // Modifier le montant de l'OT (admins) ; retourDevis = revenir au montant du devis accepté
+  async otModifierMontant(retourDevis) {
+    const f = S.ot.fiche, t = this._otMontantDevis(f);
+    if (!this._otAdmin() || !t) return;
+    if (!(await this._otEnregistrer())) return;            // lignes en attente d'abord (même version de fiche ensuite)
+    const dv = t.devis || {};
+    let envoi;
+    if (retourDevis) {
+      if (!(await this._otConfirmer({ titre: 'Revenir au montant du devis ?', ok: 'Revenir au devis',
+          texte: 'Le montant de l’OT redevient ' + _otEuros(dv.total_ht) + ' HT (devis ' + (dv.numero || '') + ' accepté par LOXAM).' }))) return;
+      envoi = { montant: null, raison: '' };
+    } else {
+      envoi = await new Promise(resolve => {
+        const voile = document.createElement('div');
+        voile.className = 'sx-voile';
+        voile.innerHTML = `<div class="sx-fenetre" role="dialog" aria-modal="true" aria-labelledby="ot-mt-titre">
+          <h3 id="ot-mt-titre">Modifier le montant de l’OT ?</h3>
+          <p class="sx-md-alerte">LOXAM a accepté <b>${_otEuros(dv.total_ht)} HT</b> (${_otEsc(dv.numero || '')}). Le nouveau montant ne correspondra plus au devis accepté.</p>
+          <label for="ot-mt-montant" class="sx-label">Nouveau montant HT</label>
+          <input id="ot-mt-montant" class="sx-champ" type="text" inputmode="decimal" autocomplete="off" value="${_otEsc(String(t.total ?? '').replace('.', ','))}">
+          <label for="ot-mt-raison" class="sx-label">Raison (obligatoire)</label>
+          <textarea id="ot-mt-raison" class="sx-textarea" rows="3">${_otEsc((t.force && t.force.raison) || '')}</textarea>
+          <span class="sx-aide">Gardée avec votre nom et la date ; visible sur la fiche et au survol du montant dans Production. Sur l’OT, une ligne « Montant modifié : raison » porte l’écart.</span>
+          <div class="sx-fenetre-boutons">
+            <button type="button" class="sx-btn sx-btn-discret" data-r="0">Annuler</button>
+            <button type="button" class="sx-btn sx-btn-principal" data-r="1" disabled>Enregistrer</button>
+          </div></div>`;
+        const champM = voile.querySelector('#ot-mt-montant'), champR = voile.querySelector('#ot-mt-raison'), ok = voile.querySelector('[data-r="1"]');
+        const lire = () => { const v = Number(String(champM.value).replace(/\s/g, '').replace(',', '.')); return champM.value.trim() !== '' && !isNaN(v) && v >= 0 ? Math.round(v * 100) / 100 : null; };
+        const maj = () => { const v = lire(); ok.disabled = v === null || !champR.value.trim(); ok.textContent = v === null ? 'Enregistrer' : 'Enregistrer ' + _otEuros(v); };
+        champM.addEventListener('input', maj); champR.addEventListener('input', maj); maj();
+        const fin = r => { voile.remove(); resolve(r); };
+        voile.addEventListener('click', e => {
+          if (e.target === voile) return fin(null);
+          const b = e.target.closest('[data-r]');
+          if (!b || b.disabled) return;
+          fin(b.dataset.r === '1' ? { montant: lire(), raison: champR.value.trim() } : null);
+        });
+        document.body.appendChild(voile);
+        champR.focus();
+      });
+      if (!envoi) return;
+    }
+    try {
+      const d = await this._otPost({ action: 'ot_montant', id: f.id, montant: envoi.montant, raison: envoi.raison }, 60000);
+      S.ot.fiche = { ...d.fiche, lignes: undefined };
+      S.ot.calc = d.fiche.lignes || S.ot.calc;
+      this.toast(envoi.montant === null ? '✓ Montant du devis repris' : '✓ Montant de l’OT : ' + _otEuros(envoi.montant) + ' HT', 3500);
+    } catch (e) { this.toast('Modification impossible : ' + e.message, 6000); return; }
+    if (this._otVueControle() && S.view === 'ot-fiche') this._otMajMontants();
+    if (this._otCtMajTotal) this._otCtMajTotal();
+    const pied = document.getElementById('ot-pied');
+    if (pied && this._otHtmlPied) pied.innerHTML = this._otHtmlPied();
   },
 
   otBasculerFamilles(on) {

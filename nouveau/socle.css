@@ -1351,3 +1351,16 @@ button.fa-kpi { cursor: pointer; }
 /* Arrivées : supprimer une arrivée « Pas au Planning » (2026-12-21, admins) */
 .pb-arr-suppr { display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 24px; margin-left: 4px; border: 1px solid #F3C4C4; border-radius: 6px; background: #fff; color: #9B1C1C; cursor: pointer; vertical-align: middle; }
 .pb-arr-suppr:hover { background: #FDECEC; }
+
+/* Chiffrage phase 2 (2026-12-21) : montant de l'OT repris du devis accepté */
+.sx-montant-devis { background: #E8F5EC; border: 1px solid #9BD3AE; }
+.sx-montant-devis .sx-gros-montant { color: #14532D; }
+.sx-md-ligne { display: block; color: #1F5132; margin-top: 2px; }
+.sx-md-ecart { display: inline-block; background: #FFF1CC; color: #6B4400; border-radius: 6px; padding: 1px 6px; font-weight: 600; }
+.sx-md-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.sx-md-btn { min-height: 36px; font-size: 13px; }
+.sx-md-alerte { margin: 0 0 4px; font-size: 13px; color: #6B2E00; background: #FFEDD5; border-radius: 8px; padding: 10px 12px; }
+.cp-mt { border-radius: 5px; padding: 1px 5px; white-space: nowrap; }
+.cp-mt-devis { background: #DCFCE7; color: #14532D; }
+.cp-mt-modifie { background: #FFEDD5; color: #7C2D12; }
+.sx-label { display: block; font-size: 13px; font-weight: 600; margin: 10px 0 4px; color: #1E293B; }

@@ -196,10 +196,10 @@ Object.assign(App, {
           </div>
         </div>
         <aside class="sx-ct-cote">
-        ${admin && f.statut !== 'brouillon' ? `<section class="sx-carte sx-carte-pad" style="display:flex;flex-direction:column;gap:4px;">
+        ${admin && (f.statut !== 'brouillon' || this._otMontantDevis(f)) ? `<section class="sx-carte sx-carte-pad${this._otMontantDevis(f) ? ' sx-montant-devis' : ''}" style="display:flex;flex-direction:column;gap:4px;">
             <span class="sx-aide" style="font-weight:700;text-transform:uppercase;letter-spacing:.4px;">Montant de l'OT</span>
             <span class="sx-gros-montant" id="ot-ct-total">${f.totaux && f.totaux.total != null ? _otEuros(f.totaux.total) : '…'}</span>
-            <span class="sx-aide">calculé par le serveur</span>
+            <span class="sx-aide" id="ot-ct-detail">${this._otMontantDevis(f) ? this._otHtmlMontantDevis(f) : 'calculé par le serveur'}</span>
           </section>` : ''}
         ${admin && f.statut === 'a_valider' ? this._otHtmlEnValidant(false) : ''}
         ${admin && ['validee', 'envoyee'].includes(f.statut) ? this._otHtmlDocuments(f) : ''}
@@ -233,6 +233,8 @@ Object.assign(App, {
     const el = document.getElementById('ot-ct-total');
     const t = S.ot.fiche && S.ot.fiche.totaux;
     if (el && t && t.total != null) el.textContent = _otEuros(t.total);
+    const det = document.getElementById('ot-ct-detail');
+    if (det && this._otMontantDevis(S.ot.fiche)) det.innerHTML = this._otHtmlMontantDevis(S.ot.fiche);
   },
   otCtVueTableau(on) {
     S.ot.ctTableau = !!on;
