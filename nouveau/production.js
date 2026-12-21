@@ -337,7 +337,7 @@ Object.assign(App, {
     try {
       const r = await _fetchWithTimeout(`${S.apiUrl}?action=drive_link&code=${encodeURIComponent(code)}&source=${parti ? 'archive' : 'production'}`, {}, 20000);
       const d = await r.json();
-      if (d.status === 'ok' && d.lienDrive) { if (fen) fen.location.href = d.lienDrive; else window.open(d.lienDrive, '_blank'); return; }
+      if (d.status === 'ok' && d.lienDrive) { if (fen) fen.location.href = d.lienDrive; else this._lienSecours(d.lienDrive, 'Dossier ' + code); return; }
       if (fen) fen.close();
       this.toast('Aucun dossier Drive trouvé pour ' + code);
     } catch (e) {
@@ -811,7 +811,7 @@ Object.assign(App, {
     try {
       const r = await _fetchWithTimeout(`${S.apiUrl}?action=drive_link&code=${encodeURIComponent(code)}&source=arrivals`, {}, 20000);
       const d = await r.json();
-      if (d.status === 'ok' && d.lienDrive) { if (fen) fen.location.href = d.lienDrive; else window.open(d.lienDrive, '_blank'); return; }
+      if (d.status === 'ok' && d.lienDrive) { if (fen) fen.location.href = d.lienDrive; else this._lienSecours(d.lienDrive, 'Dossier ' + code); return; }
       if (fen) fen.close();
       this.toast('Aucun dossier Drive trouvé pour ' + code);
     } catch (e) {

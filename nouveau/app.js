@@ -880,6 +880,25 @@ const App = {
   },
 
   /* ─ Toast ─ */
+  /** Onglet refusé par le navigateur (fenêtres surgissantes bloquées, 21/12 : dossier de Production « rien ne s'ouvre ») :
+   *  on propose le lien à cliquer, un vrai clic sur un lien n'est jamais bloqué. */
+  _lienSecours(url, libelle) {
+    const voile = document.createElement('div');
+    voile.className = 'sx-voile';
+    const esc = v => String(v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    voile.innerHTML = `<div class="sx-fenetre" role="dialog" aria-modal="true" aria-labelledby="lien-sec-titre">
+      <h3 id="lien-sec-titre">${esc(libelle || 'Ouvrir le lien')}</h3>
+      <p class="sx-aide">Le navigateur a bloqué l’ouverture automatique de l’onglet. Pour ne plus voir ce message : autoriser les fenêtres
+        pop-up pour ce site (icône à droite de la barre d’adresse).</p>
+      <div class="sx-fenetre-boutons">
+        <button type="button" class="sx-btn sx-btn-discret" data-fermer>Fermer</button>
+        <a class="sx-btn sx-btn-principal" href="${esc(url)}" target="_blank" rel="noopener" data-fermer>Ouvrir</a>
+      </div></div>`;
+    voile.addEventListener('click', e => { if (e.target === voile || e.target.closest('[data-fermer]')) setTimeout(() => voile.remove(), 0); });
+    document.body.appendChild(voile);
+    voile.querySelector('a').focus();
+  },
+
   toast(msg, ms = 2800) {
     const el = document.getElementById('toast');
     el.textContent = msg;

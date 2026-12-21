@@ -531,7 +531,7 @@ Object.assign(App, {
       }
       if (!doc.getPageCount()) throw new Error('aucun bon disponible');
       const url = URL.createObjectURL(new Blob([await doc.save()], { type: 'application/pdf' }));
-      if (fen && !fen.closed) fen.location.href = url; else window.open(url, '_blank');
+      if (fen && !fen.closed) fen.location.href = url; else this._lienSecours(url, 'Bons de commande à imprimer');
       setTimeout(() => URL.revokeObjectURL(url), 300000);
       const ok = morceaux.length - manquants.length;
       this.toast('✓ ' + ok + ' bon' + (ok > 1 ? 's' : '') + ' dans l’onglet ouvert : Ctrl+P pour imprimer'
