@@ -506,7 +506,9 @@ Object.assign(App, {
       <button type="button" class="pb-numero" onclick="App.prodOuvrirModule(${l.parti}, ${l.idx})" title="Ouvrir la fiche du module">${_otEsc(d.codeModule || '—')}</button>
       <span class="pb-type">${_otEsc(d.module || '')}</span>
       ${this._pbHtmlAgence(l, `${_otEsc(d.chantier || '')}${d.status && d.status.grutage ? ' <span class="pb-grutage">grutage</span>' : ''}`)}
-      ${S.pb.desc ? `<button type="button" class="pb-texte pb-desc" onclick="App.prodOuvrirModule(${l.parti}, ${l.idx})" title="${_otEsc(d.description || '')}">${d.description ? _otEsc(d.description) : '<span class="pb-gris">—</span>'}</button>` : ''}
+      ${S.pb.desc ? `<button type="button" class="pb-texte pb-desc" ${this._pbPeutEtape() && !l.parti
+          ? `onclick="App.prodSelTravaux('${_otEsc(l.code)}')" title="${_otEsc((d.description ? d.description + '\n' : '') + 'Cliquer pour modifier les travaux')}"`
+          : `onclick="App.prodOuvrirModule(${l.parti}, ${l.idx})" title="${_otEsc(d.description || '')}"`}>${d.description ? _otEsc(d.description) : '<span class="pb-gris">—</span>'}</button>` : ''}
       ${this._pbHtmlEtape(l, admin, barre, nomEtape)}
       <span class="pb-gris2 pb-duree">${_otEsc(duree)}</span>
       <span>${liv}</span>
@@ -1595,9 +1597,10 @@ Object.assign(App, {
 
   /* Texte « Travaux » d'un ou plusieurs matériels (2026-12-04) : action `planning_travaux` (un seul appel) — Planning G,
      Demandes F, commentaire des fiches OT brouillon / à valider / validée. Partis ignorés. */
-  async prodSelTravaux() {
+  // codeSeul (21/12, demande de Hugo) : clic sur la case Travaux d'une ligne = même fenêtre, pour ce matériel seul
+  async prodSelTravaux(codeSeul) {
     if (!this._pbPeutEtape()) return;
-    const lignes = this._pbLignes().filter(l => S.pb.sel.has(l.code));
+    const lignes = this._pbLignes().filter(l => typeof codeSeul === 'string' ? l.code === codeSeul : S.pb.sel.has(l.code));
     const mods = lignes.filter(l => !l.parti).map(l => ({ d: (S.deps || []).find(x => x.code === l.d.code) || l.d, sel: l.code }));
     const partis = lignes.length - mods.length;
     if (!mods.length) { this.toast('Aucun matériel modifiable dans la sélection (tous partis)', 5000); return; }
