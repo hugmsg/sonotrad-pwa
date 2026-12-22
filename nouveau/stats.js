@@ -5,11 +5,13 @@
    RPC Supabase stats_recond(p_annee) — OT = historique de la matrice Excel + fiches PWA validées hors Excel ;
    matériels terminés = date de fin (colonne J) du Planning, lue dans le miroir planning_lignes ; familles d'après
    le modèle (colonne F, _stats_famille : 6020 / 6021 = modules sanitaires).
-   En-cours estimé : matériels sur le parc par étape, montant = OT (fiche ou Excel), sinon devis, sinon moyenne
-   d'un OT de la famille sur 12 mois ; plus les partis avec un OT des 12 derniers mois sans facture enregistrée.
+   En-cours estimé (règle de Hugo, 22/12) : matériels à contrôler, terminés et partis SANS FACTURE enregistrée dans
+   Facturation, avec ou sans OT, hors « pas de facture attendue » (mêmes règles que la carte Facturation : Pas d'OT —
+   vente, ferraillage… —, ventes RBSA…, module acheté…) ; montant = OT (fiche ou Excel), sinon devis, sinon moyenne
+   d'un OT de la famille sur 12 mois. Les matériels à démarrer / en atelier ne comptent plus.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const ST_ETAPES = { 1: 'À démarrer', 2: 'En atelier', 3: 'À contrôler', 4: 'Terminés, pas encore annoncés', 5: 'Annoncés, en attente de départ' };
+const ST_ETAPES = { 3: 'À contrôler', 4: 'Terminés, pas encore annoncés', 5: 'Annoncés, en attente de départ', 6: 'Partis, pas encore facturés' };
 const ST_SOURCES = { ot: 'OT', devis: 'devis', moyenne: 'moyenne', pas_ot: 'pas d’OT' };
 
 const _stEuros = n => (Math.round(Number(n) || 0)).toLocaleString('fr-FR') + ' €';
@@ -150,7 +152,8 @@ Object.assign(App, {
     let total = 0, totalN = 0, lignes = '';
     const detail = (liste, avecEtat) => liste.map(x => `<tr style="background:#FAFBFD;font-size:13px;">
         <td style="padding-left:34px;"><span class="sx-ref">${_otEsc(x.code)}</span> · ${_otEsc(x.modele || '')}</td>
-        <td colspan="3" style="color:var(--sx-gris);">${avecEtat ? _otEsc(x.chantier || '') + (x.de_cote ? ' · de côté' : '') + (x.sans_agence ? ' · sans agence' : '')
+        <td colspan="3" style="color:var(--sx-gris);">${avecEtat ? _otEsc(x.chantier || '') + (x.fin ? ' · fin ' + _otEsc(String(x.fin).split('-').reverse().join('/')) : '')
+          + (x.de_cote ? ' · de côté' : '') + (x.sans_agence ? ' · sans agence' : '') + (x.ot_fait === false ? ' · OT pas faite' : '')
           : 'OT du ' + _otEsc(String(x.date || '').split('-').reverse().join('/'))}</td>
         <td style="text-align:right;">${_stEuros(x.montant)}</td>
         <td style="font-size:12px;color:var(--sx-gris);">${avecEtat ? (ST_SOURCES[x.source] || '') : 'OT'}</td></tr>`).join('');
@@ -192,9 +195,11 @@ Object.assign(App, {
           <td class="sx-centre"><b>${totalN + pnf.length}</b></td><td></td><td></td>
           <td style="text-align:right;font-weight:800;color:var(--sx-bleu);">${_stEuros(total + mtP)}</td><td></td></tr>
       </table></div>
-      <span class="sx-aide">Montant d'un matériel : son OT (fiche ou Excel), sinon son devis, sinon la moyenne d'un OT de sa famille
-        sur 12 mois (${Object.entries(moy).map(([f, m]) => `${_otEsc(f)} ${_stEuros(m)}`).join(', ')}) ; « Pas d'OT » = 0.
-        Partis non facturés : OT des 12 derniers mois sans facture enregistrée dans Facturation.</span>
+      <span class="sx-aide">En-cours = matériels à contrôler, terminés et partis sans facture enregistrée dans Facturation, avec ou
+        sans OT. Ne comptent pas : les matériels à démarrer / en atelier, et ceux qui ne seront pas facturés (« Pas d'OT » :
+        vente, ferraillage, épave… ; « Non facturé » dans Facturation ; ventes RBSA / BCBJ / DRCB, module acheté… comme dans
+        Facturation). Montant : OT (fiche ou Excel), sinon devis, sinon moyenne d'un OT de la famille sur 12 mois
+        (${Object.entries(moy).map(([f, m]) => `${_otEsc(f)} ${_stEuros(m)}`).join(', ')}).</span>
     </section>`;
   },
 
