@@ -1,5 +1,5 @@
 -- Statistiques (22/12, écart signalé par Hugo : 104 containers terminés pour 102 OT + 1 à contrôler) :
---  * « terminés » = case O cochée ou parti (la date de fin J est déjà posée à « à contrôler » : EPHONZ) ;
+--  * les matériels à contrôler restent comptés dans les terminés (choix de Hugo) ;
 --  * OT d'un passage : un code peut servir deux fois (ERLCZG : OT 2024, repassé en 2026 vers Saint-Paterne sans OT) —
 --    seul compte un OT daté au plus tôt 60 jours avant le début des travaux de la ligne (sinon sa date de fin).
 
@@ -41,13 +41,10 @@ BEGIN
   WITH lignes AS (
     SELECT p.feuille, p.rang, p.code, upper(btrim(coalesce(p.modele, ''))) AS modele, _stats_famille(p.modele) AS fam,
            (p.fin AT TIME ZONE 'Europe/Paris')::date AS fin,
-           (p.termine OR p.parti OR p.feuille = 'archive') AS fini,
            _stats_vente_destruction(so.motif, so.detail, p.chantier, p.description, _stats_ot_passage(p.code, p.debut, p.fin)) AS vd
       FROM planning_lignes p
       LEFT JOIN ot_sans_ot so ON so.code_planning = p.code
-  -- matériels terminés comptés en production : vraiment terminés (case O) ou partis — la date de fin J est déjà
-  -- posée à « à contrôler » (22/12, EPHONZ compté à tort)
-  ), prod AS (SELECT * FROM lignes WHERE NOT vd AND fini
+  ), prod AS (SELECT * FROM lignes WHERE NOT vd   -- matériels terminés comptés en production
   ), par_code AS (
     SELECT DISTINCT ON (code) code, modele, fam FROM lignes ORDER BY code, (feuille = 'planning') DESC, rang
   ), ots AS (
@@ -125,8 +122,8 @@ BEGIN
       'ot_p', (SELECT count(*) FROM ots_m WHERE d BETWEEN v_p_deb AND v_p_fin),
       'term_n', (SELECT count(*) FROM prod WHERE fin BETWEEN v_n_deb AND v_n_fin),
       'term_p', (SELECT count(*) FROM prod WHERE fin BETWEEN v_p_deb AND v_p_fin),
-      'vd_n', (SELECT count(*) FROM lignes WHERE vd AND fini AND fin BETWEEN v_n_deb AND v_n_fin),
-      'vd_p', (SELECT count(*) FROM lignes WHERE vd AND fini AND fin BETWEEN v_p_deb AND v_p_fin)),
+      'vd_n', (SELECT count(*) FROM lignes WHERE vd AND fin BETWEEN v_n_deb AND v_n_fin),
+      'vd_p', (SELECT count(*) FROM lignes WHERE vd AND fin BETWEEN v_p_deb AND v_p_fin)),
     'familles', (SELECT jsonb_agg(jsonb_build_object('famille', f.fam, 'term_n', f.t_n, 'term_p', f.t_p, 'ot_n', f.o_n, 'ca_n', f.ca_n,
                     'ot_p', f.o_p, 'ca_p', f.ca_p,
                     'modeles', (SELECT coalesce(jsonb_agg(jsonb_build_object('modele', m.modele, 'term_n', m.t_n, 'ot_n', m.o_n, 'ca_n', m.ca_n)
