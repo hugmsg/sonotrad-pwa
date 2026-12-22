@@ -139,7 +139,10 @@ Object.assign(App, {
           <td style="text-align:right;font-weight:700;">${_stEuros(caTot)}</td>
           <td style="text-align:right;">${oTot ? _stEuros(caTot / oTot) : ''}</td><td></td></tr>
       </table></div>
-      <span class="sx-aide">Terminés = date de fin (colonne J du Planning) dans l'année, OT faits ou non. OT = date de l'OT.
+      <span class="sx-aide">Terminés = date de fin (colonne J du Planning) dans l'année, OT faits ou non, hors matériels partis
+        en vente ou en destruction${(d.kpi && d.kpi.vd_n) ? ` (${_stNb(d.kpi.vd_n)} cette année, ${_stNb(d.kpi.vd_p || 0)} à la même date l'an dernier)` : ''}
+        : « Pas d'OT » vente / ferraillage / épave, destination RBSA · BCBJ · DRCB · Ritchie, et sans OT « VENTE » dans
+        les travaux ou Saint-Paterne. OT = date de l'OT.
         Cliquez une famille pour le détail par modèle.</span>
     </section>`;
   },
