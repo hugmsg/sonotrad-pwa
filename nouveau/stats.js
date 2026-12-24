@@ -13,7 +13,9 @@
 
    Deux parties depuis le 23/12 (maquette validée par Hugo) : 1. Production (OT) = ce qui a été fait, sans regarder
    les factures ; 2. Facturation = facturé (date de facture, clé `facture` de la RPC, _stats_facture), en-cours à
-   facturer et rapprochement OT − facturé − en-cours, expliqué matériel par matériel (_stRapproLignes).
+   facturer et rapprochement. Rapprochement revu le 24/12 (demande de Hugo) : on suit seulement les OT de l'année (déjà
+   facturés, facturés une autre année, en attente de commande, reste à expliquer) ; le facturé sans OT de l'année et
+   l'en-cours dont l'OT n'est pas validé sont donnés pour information, hors calcul (_stRapproCalc).
    Dates de facture connues depuis 2025 (export ACS 2025, puis EBP) ; `a_dater` = dossiers ACS de janvier à avril 2026
    encore sans date : les mois concernés sont marqués « * » tant qu'il en reste.
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -40,16 +42,12 @@ const ST_MOIS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet
 const ST_FACT_DEPUIS = 2025;                                    // première année dont les dates de facture sont connues
 const _stAdaterMois = (a, m) => a === 2026 && m <= 4;           // mois des factures ACS 2026 (export demandé le 22/12)
 const _stDate = x => x ? String(x).slice(0, 10).split('-').reverse().join('/') : '';
-// Rapprochement : pourquoi un matériel fait un écart entre OT, facturé et en-cours
+const _stEurosC = n => (Math.round((Number(n) || 0) * 100) / 100 || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00A0€';
+// Rapprochement : pourquoi un OT de l'année reste à expliquer
 const ST_ECARTS = {
-  adater:   'Facture ACS pas encore datée (janvier à avril 2026)',
-  estime:   'En-cours dont l’OT n’est pas encore validé (brouillon, devis ou estimation)',
-  otautre:  'En-cours dont l’OT est daté d’une autre année',
-  avant:    'OT de l’année, facturé une autre année',
-  factseul: 'Facturé dans l’année, OT d’une autre année ou sans OT',
-  montant:  'Montant facturé ou en-cours différent de l’OT',
-  sansdate: 'Facture sans date (n° absent de l’export EBP, ou ancienne)',
-  sansfact: 'OT de l’année sans facture ni en-cours',
+  sansfact: 'OT sans facture ni en-cours',
+  sansdate: 'Facture enregistrée sans date',
+  montant:  'Montant de l’OT différent de la facture',
 };
 
 Object.assign(App, {
@@ -209,18 +207,20 @@ Object.assign(App, {
     if (a < ST_FACT_DEPUIS) return `<div class="sx-carte sx-carte-pad">Les dates de facture ne sont connues que depuis ${ST_FACT_DEPUIS} : pas de facturation par mois pour ${a}.</div>`;
     const tot = y => (F.mois || []).filter(m => m.annee === y).reduce((s, m) => ({ nb: s.nb + Number(m.nb), ht: s.ht + Number(m.ht) }), { nb: 0, ht: 0 });
     const n = tot(a), p = tot(a - 1), avecP = a - 1 >= ST_FACT_DEPUIS, ot = Number((d.kpi || {}).ca_n || 0);
+    const R = this._stRapproCalc(d, items, ot, n.ht);
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;">
         ${this._stCarte(`Facturé ${a} (HT)`, _stEuros(n.ht), `${_stNb(n.nb)} matériels${avecP ? ` · ${_stEuros(p.ht)} sur toute l’année ${a - 1}` : ''}`)}
         ${enCours ? this._stCarte('En-cours à facturer', _stEuros(mtEc), (([nous, loxam]) => `${items.length} matériels · ${nous} à faire par nous · ${loxam} en attente de LOXAM`)(
             ['nous', 'loxam'].map(b => items.filter(x => this._stBlocage(x) in ST_BLOCAGES[b].lignes).length)))
-          + this._stCarte('Facturé + en-cours', _stEuros(n.ht + mtEc), `à rapprocher des OT ${a} (${_stEuros(ot)})`, 'background:var(--sx-jaune-clair);') : ''}
+          : ''}
+        ${this._stCarte('Reste à expliquer', _stEurosC(R.reste), `sur ${_stEuros(ot)} d’OT ${a} : ni facturé, ni en attente de commande`, 'background:var(--sx-jaune-clair);')}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;">
         <div style="flex:1 1 400px;min-width:0;">${this._stFactMois(F, a, n, p, avecP)}</div>
         <div style="flex:1 1 400px;min-width:0;">${this._stFactTypes(F, a, n, p, avecP)}</div>
       </div>
       ${enCours ? this._stEncours(d) : ''}
-      ${this._stRappro(d, items, ot, n.ht, mtEc, enCours)}`;
+      ${this._stRappro(R, ot, n.ht)}`;
   },
 
   _stFactMois(F, a, n, p, avecP) {
@@ -335,61 +335,59 @@ Object.assign(App, {
     </section>`;
   },
 
-  /* ─ 2. Rapprochement OT − facturé − en-cours, expliqué par matériel ─ */
-  _stRapproLignes(d, items) {
-    const annee = S.st.annee, m = new Map();
-    ((d.facture || {}).rappro || []).forEach(r => m.set(r.code, { ...r, ot: Number(r.ot), fac_n: Number(r.fac_n), ec: 0 }));
+  /* ─ 2. Rapprochement : où en sont les OT de l'année ? ─ */
+  // `rappro` (_stats_facture) = matériels dont l'OT de l'année et le facturé de l'année diffèrent ; `items` = en-cours
+  _stRapproCalc(d, items, ot, facture) {
+    const annee = S.st.annee, m = new Map(), c = x => Math.round(x * 100) / 100, som = (l, k) => c(l.reduce((s, r) => s + r[k], 0));
+    ((d.facture || {}).rappro || []).forEach(r => m.set(r.code, { ...r, ot: Number(r.ot), fac: Number(r.fac_n), ec: 0 }));
     items.forEach(x => {
-      const r = m.get(x.code) || { code: x.code, modele: x.modele, ot: 0, fac_n: 0, ec: 0 };
-      r.ec += Number(x.montant || 0); r.source = x.source; r.otFait = x.ot_fait;
-      m.set(x.code, r);
+      const r = m.get(x.code) || { code: x.code, modele: x.modele, ot: 0, fac: 0 };
+      m.set(x.code, { ...r, ec: Number(x.montant || 0), enCours: true, chantier: x.chantier });
     });
-    return [...m.values()].map(r => {
-      const ecart = r.ot - r.fac_n - r.ec, an = r.date ? Number(String(r.date).slice(0, 4)) : 0;
-      let cat;
-      if (r.ec) cat = r.ot ? 'montant' : r.source === 'ot' && r.otFait ? 'otautre' : 'estime';
-      else if (r.adater) cat = 'adater';
-      else if (!r.facture) cat = 'sansfact';
-      else if (!an) cat = 'sansdate';
-      else if (an !== annee) cat = 'avant';
-      else cat = r.ot ? 'montant' : 'factseul';
-      return { ...r, ecart, cat };
-    }).filter(r => Math.abs(r.ecart) >= 0.005);
+    const L = [...m.values()], avecOt = L.filter(r => r.ot);
+    const autre = avecOt.filter(r => r.facture && r.date && Number(String(r.date).slice(0, 4)) !== annee).map(r => ({ ...r, mt: Number(r.ht || 0) }));
+    const codesAutre = new Set(autre.map(r => r.code));
+    const attente = avecOt.filter(r => r.enCours).map(r => ({ ...r, mt: r.ec }));
+    const hors = L.filter(r => !r.ot && r.fac).map(r => ({ ...r, mt: r.fac }));
+    const nonValide = L.filter(r => !r.ot && r.enCours).map(r => ({ ...r, mt: r.ec }));
+    const ecarts = avecOt.map(r => ({ ...r, mt: c(r.ot - r.fac - r.ec - (codesAutre.has(r.code) ? Number(r.ht || 0) : 0)),
+      cat: r.enCours || (r.facture && r.date) ? 'montant' : r.facture ? 'sansdate' : 'sansfact' })).filter(r => r.mt);
+    const deja = c(facture - som(hors, 'mt'));
+    return { autre, attente, hors, nonValide, ecarts, deja, reste: c(ot - deja - som(autre, 'mt') - som(attente, 'mt')), somme: l => som(l, 'mt') };
   },
 
-  _stRappro(d, items, ot, facture, encours, enCours) {
-    const a = S.st.annee, L = this._stRapproLignes(d, items), ecart = ot - facture - encours;
-    const ouvertTout = S.st.ouverts.has('rap');
-    const lg = (t, v, st = '') => `<span style="${st}">${t}</span><span style="text-align:right;font-weight:700;${st}">${v}</span>`;
-    let detail = '';
-    if (ouvertTout) {
-      Object.keys(ST_ECARTS).forEach(c => {
-        const l = L.filter(r => r.cat === c).sort((x, y) => Math.abs(y.ecart) - Math.abs(x.ecart));
-        if (!l.length) return;
-        const cle = 'r:' + c, ouvert = S.st.ouverts.has(cle);
-        detail += `<tr style="cursor:pointer;" onclick="App.stBascule('${cle}')"><td style="font-weight:700;">${ouvert ? '▾' : '▸'} ${ST_ECARTS[c]}</td>
-          <td style="text-align:right;">${l.length}</td><td></td><td></td><td></td>
-          <td style="text-align:right;font-weight:700;">${_stEuros(l.reduce((s, r) => s + r.ecart, 0))}</td></tr>`;
-        if (ouvert) detail += l.map(r => `<tr style="background:#FAFBFD;font-size:13px;">
-          <td style="padding-left:34px;"><span class="sx-ref">${_otEsc(r.code)}</span> · ${_otEsc(r.modele || '')}${r.facture ? `<span style="color:var(--sx-gris);"> · facture ${_otEsc(r.num || '')}${r.date ? ' du ' + _stDate(r.date) : ' sans date'}${r.fac_n ? '' : ' (' + _stEuros(r.ht) + ')'}</span>` : ''}</td>
-          <td></td><td style="text-align:right;">${r.ot ? _stEuros(r.ot) : ''}</td><td style="text-align:right;">${r.fac_n ? _stEuros(r.fac_n) : ''}</td>
-          <td style="text-align:right;">${r.ec ? _stEuros(r.ec) : ''}</td><td style="text-align:right;">${_stEuros(r.ecart)}</td></tr>`).join('');
-      });
-      detail = `<div class="sx-table-boite"><table class="sx-table sx-serre" style="min-width:760px;">
-        <tr><th style="text-align:left;">D'où vient l'écart</th><th style="text-align:right;">Matériels</th><th style="text-align:right;">OT ${a}</th>
-          <th style="text-align:right;">Facturé ${a}</th><th style="text-align:right;">En-cours</th><th style="text-align:right;">Écart</th></tr>${detail}</table></div>`;
-    }
-    return `<section class="sx-carte sx-carte-pad" style="display:flex;flex-direction:column;gap:10px;">
-      <span class="sx-h2">Rapprochement ${a}</span>
-      <div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 0;font-size:15px;max-width:620px;">
-        ${lg('Montant des OT ' + a, _stEuros(ot))}
-        ${lg('− Facturé en ' + a, _stEuros(facture))}
-        ${enCours ? lg('− En-cours à facturer', _stEuros(encours)) : ''}
-        ${lg('Écart à expliquer', _stEuros(ecart), 'border-top:2px solid var(--sx-bord);padding-top:6px;font-weight:800;color:var(--sx-attention);')}
-      </div>
-      <button type="button" class="sx-btn sx-btn-second" style="align-self:flex-start;" onclick="App.stBascule('rap')">${ouvertTout ? 'Masquer le détail' : `Voir d'où vient l'écart (${L.length} matériels)`}</button>
-      ${detail}
-      <span class="sx-aide">Écart = OT − facturé − en-cours. En plus : fait mais pas (encore) compté en facture ; en moins : facturé ou en-cours sans OT dans l'année.</span>
+  _stRappro(R, ot, facture) {
+    const a = S.st.annee, o = S.st.ouverts, tri = l => l.slice().sort((x, y) => Math.abs(y.mt) - Math.abs(x.mt));
+    const fac = r => r.facture ? ` · facture ${_otEsc(r.num || '')}${r.date ? ' du ' + _stDate(r.date) : ' sans date'}` : '';
+    const detail = (l, note) => tri(l).map(r => `<tr style="background:#FAFBFD;font-size:13px;">
+        <td style="padding-left:34px;"><span class="sx-ref">${_otEsc(r.code || '(sans code)')}</span> · ${_otEsc(r.modele || '')}<span style="color:var(--sx-gris);">${note(r)}</span></td>
+        <td></td><td style="text-align:right;">${_stEurosC(r.mt)}</td></tr>`).join('');
+    const ligne = (cle, titre, l, mt, note, st = '') => !l.length ? `<tr><td style="padding-left:18px;${st}">${titre}</td><td class="sx-centre">0</td><td style="text-align:right;${st}">${_stEurosC(mt)}</td></tr>`
+      : `<tr style="cursor:pointer;" onclick="App.stBascule('${cle}')"><td style="${st}">${o.has(cle) ? '▾' : '▸'} ${titre}</td>
+        <td class="sx-centre">${l.length}</td><td style="text-align:right;font-weight:700;${st}">${_stEurosC(mt)}</td></tr>${o.has(cle) ? detail(l, note) : ''}`;
+    const couleur = R.reste || R.ecarts.length ? 'var(--sx-attention)' : 'var(--sx-vert)';
+    let reste = ligne('rap', 'Reste à expliquer', R.ecarts, R.reste, () => '', `font-weight:800;color:${couleur};`);
+    if (o.has('rap') && R.ecarts.length) reste = reste.slice(0, reste.indexOf('</tr>') + 5) + Object.keys(ST_ECARTS).map(k => {
+      const l = R.ecarts.filter(r => r.cat === k);
+      return l.length ? `<tr style="background:#FAFBFD;"><td style="padding-left:24px;font-weight:700;font-size:13px;">${ST_ECARTS[k]}</td><td class="sx-centre" style="font-size:13px;">${l.length}</td>
+        <td style="text-align:right;font-size:13px;font-weight:700;">${_stEurosC(R.somme(l))}</td></tr>`
+        + detail(l, r => ` · OT ${_stEurosC(r.ot)}${r.facture && r.date ? ` · facturé ${_stEurosC(r.ht)}` : ''}${r.enCours ? ` · en-cours ${_stEurosC(r.ec)}` : ''}${fac(r)}`) : '';
+    }).join('');
+    return `<section style="display:flex;flex-direction:column;gap:6px;">
+      <span class="sx-h2">Rapprochement : où en sont les OT ${a} ?</span>
+      <div class="sx-carte sx-table-boite" style="max-width:820px;"><table class="sx-table sx-serre" style="min-width:330px;">
+        <tr><th style="text-align:left;"></th><th class="sx-centre">Matériels</th><th style="text-align:right;">Montant HT</th></tr>
+        <tr><td style="font-weight:800;">OT validés en ${a}</td><td></td><td style="text-align:right;font-weight:800;">${_stEurosC(ot)}</td></tr>
+        <tr><td style="padding-left:18px;">− Déjà facturés en ${a}</td><td></td><td style="text-align:right;font-weight:700;">${_stEurosC(R.deja)}</td></tr>
+        ${R.autre.length ? ligne('r:autre', '− Facturés une autre année', R.autre, R.somme(R.autre), fac) : ''}
+        ${R.attente.length ? ligne('r:attente', '− En attente de commande ou de facture', R.attente, R.somme(R.attente), r => ` · ${_otEsc(r.chantier || '')}`) : ''}
+        ${reste}
+        <tr><td colspan="3" style="background:var(--sx-fond);color:var(--sx-gris);font-size:12px;font-weight:700;">Pour information, hors calcul</td></tr>
+        ${ligne('r:hors', `Facturé en ${a} sans OT de ${a}`, R.hors, R.somme(R.hors), fac)}
+        ${R.nonValide.length ? ligne('r:nonvalide', 'En-cours dont l’OT n’est pas encore validé', R.nonValide, R.somme(R.nonValide), r => ` · ${_otEsc(r.chantier || '')}`) : ''}
+      </table></div>
+      <span class="sx-aide">Cliquez une ligne pour ses matériels. Déjà facturés + facturé sans OT de ${a} = facturé total ${a} (${_stEurosC(facture)}). Un OT reste à expliquer
+        s'il n'a ni facture ni en-cours, si sa facture n'a pas de date, ou si le montant facturé est différent.</span>
     </section>`;
   },
 });
