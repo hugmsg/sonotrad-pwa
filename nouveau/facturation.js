@@ -816,20 +816,23 @@ Object.assign(App, {
   },
 });
 
-// CSV EBP : « ; », guillemets possibles
+// CSV EBP : « ; », guillemets possibles. Une valeur entre guillemets peut contenir des retours à la ligne (adresses de
+// certaines agences, notes) : lecture caractère par caractère, sans découper d'abord par ligne (24/12 : 26/00261 perdue)
 function _faCsv(texte) {
   const lignes = [];
-  texte.split(/\r?\n/).forEach(l => {
-    if (!l.trim()) return;
-    const o = []; let c = '', q = false;
-    for (let i = 0; i < l.length; i++) {
-      const ch = l[i];
-      if (ch === '"') { if (q && l[i + 1] === '"') { c += '"'; i++; } else q = !q; }
-      else if (ch === ';' && !q) { o.push(c); c = ''; }
-      else c += ch;
-    }
-    o.push(c);
-    lignes.push(o);
-  });
+  let o = [], c = '', q = false;
+  const finir = () => { o.push(c); c = ''; if (o.some(v => v.trim())) lignes.push(o); o = []; };
+  for (let i = 0; i < texte.length; i++) {
+    const ch = texte[i];
+    if (q) {
+      if (ch !== '"') c += ch;
+      else if (texte[i + 1] === '"') { c += '"'; i++; }
+      else q = false;
+    } else if (ch === '"') q = true;
+    else if (ch === ';') { o.push(c); c = ''; }
+    else if (ch === '\n') finir();
+    else if (ch !== '\r') c += ch;
+  }
+  if (c || o.length) finir();
   return lignes;
 }
