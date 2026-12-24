@@ -9,6 +9,7 @@
    Facturation, avec ou sans OT, hors « pas de facture attendue » (mêmes règles que la carte Facturation : Pas d'OT —
    vente, ferraillage… —, ventes RBSA…, module acheté…) ; montant = OT (fiche ou Excel), sinon devis, sinon moyenne
    d'un OT de la famille sur 12 mois. Les matériels à démarrer / en atelier ne comptent plus.
+   Tableau de l'en-cours (24/12) : à faire par nous / en attente de LOXAM, un matériel = une ligne (ce qui bloque sa facture).
 
    Deux parties depuis le 23/12 (maquette validée par Hugo) : 1. Production (OT) = ce qui a été fait, sans regarder
    les factures ; 2. Facturation = facturé (date de facture, clé `facture` de la RPC, _stats_facture), en-cours à
@@ -17,7 +18,20 @@
    encore sans date : les mois concernés sont marqués « * » tant qu'il en reste.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-const ST_ETAPES = { 3: 'À contrôler', 4: 'Terminés, pas encore annoncés', 5: 'Annoncés, en attente de départ', 6: 'Partis, pas encore facturés' };
+// En-cours (24/12, demande de Hugo) : chaque matériel sur UNE seule ligne, celle de ce qui bloque sa facture (_stBlocage)
+const ST_BLOCAGES = {
+  nous: { titre: 'À faire par nous', lignes: {
+    controle:  'À contrôler',
+    otfaire:   'OT à faire ou à finir',
+    otvalider: 'OT à valider',
+    otenvoyer: 'OT à envoyer',
+    facturer:  'Commande reçue, à facturer',
+    libre:     'De côté, sans agence' } },
+  loxam: { titre: 'En attente de LOXAM', lignes: {
+    agence:    'Affectation d’une agence',
+    feuvert:   'Feu vert (de côté, agence affectée)',
+    commande:  'Commande (OT envoyé)' } },
+};
 const ST_SOURCES = { ot: 'OT', devis: 'devis', moyenne: 'moyenne', pas_ot: 'pas d’OT' };
 
 const _stEuros = n => (Math.round(Number(n) || 0)).toLocaleString('fr-FR') + ' €';
@@ -197,7 +211,8 @@ Object.assign(App, {
     const n = tot(a), p = tot(a - 1), avecP = a - 1 >= ST_FACT_DEPUIS, ot = Number((d.kpi || {}).ca_n || 0);
     return `<div style="display:flex;gap:10px;flex-wrap:wrap;">
         ${this._stCarte(`Facturé ${a} (HT)`, _stEuros(n.ht), `${_stNb(n.nb)} matériels${avecP ? ` · ${_stEuros(p.ht)} sur toute l’année ${a - 1}` : ''}`)}
-        ${enCours ? this._stCarte('En-cours à facturer', _stEuros(mtEc), `${items.length} matériels à contrôler, terminés ou partis`)
+        ${enCours ? this._stCarte('En-cours à facturer', _stEuros(mtEc), (([nous, loxam]) => `${items.length} matériels · ${nous} à faire par nous · ${loxam} en attente de LOXAM`)(
+            ['nous', 'loxam'].map(b => items.filter(x => this._stBlocage(x) in ST_BLOCAGES[b].lignes).length)))
           + this._stCarte('Facturé + en-cours', _stEuros(n.ht + mtEc), `à rapprocher des OT ${a} (${_stEuros(ot)})`, 'background:var(--sx-jaune-clair);') : ''}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:flex-start;">
@@ -247,61 +262,76 @@ Object.assign(App, {
   },
 
   /* ─ 2. En-cours à facturer ─ */
+  // Ce qui bloque la facture : d'abord notre travail (contrôle, OT), puis LOXAM. ot_fait = OT validé pour ce passage
+  // (fiche validée / envoyée, ou matrice Excel : dans ce cas considéré comme envoyé).
+  _stBlocage(x) {
+    if (Number(x.etape) === 3) return 'controle';
+    if (x.pas_ot) return 'facturer';                            // « à facturer » forcé dans Facturation, sans OT attendu
+    if (x.ot_fait) return x.fiche === 'validee' ? 'otenvoyer' : x.cde ? 'facturer' : 'commande';
+    if (x.fiche !== 'a_valider') return 'otfaire';
+    if (x.de_cote) return x.sans_agence ? 'libre' : 'feuvert';  // règle de Hugo (24/12)
+    return x.sans_agence ? 'agence' : 'otvalider';
+  },
+  // Attente comptée depuis l'envoi de l'OT ou la réception de la commande, sinon la fin des travaux
+  _stAttente(x, b) {
+    const d = (b === 'commande' && x.envoye_le) || (b === 'facturer' && x.cde_le) || x.fin;
+    if (!d) return null;
+    const [a, m, j] = String(d).slice(0, 10).split('-').map(Number), n = new Date();
+    return Math.max(0, Math.round((Date.UTC(n.getFullYear(), n.getMonth(), n.getDate()) - Date.UTC(a, m - 1, j)) / 864e5));
+  },
+
   _stEncours(d) {
-    const items = d.encours || [], pnf = d.partis_non_factures || [];
-    const parEtape = {};
-    items.forEach(x => { (parEtape[x.etape] = parEtape[x.etape] || []).push(x); });
-    let total = 0, totalN = 0, lignes = '';
-    const detail = (liste, avecEtat) => liste.map(x => `<tr style="background:#FAFBFD;font-size:13px;">
-        <td style="padding-left:34px;"><span class="sx-ref">${_otEsc(x.code)}</span> · ${_otEsc(x.modele || '')}</td>
-        <td colspan="3" style="color:var(--sx-gris);">${avecEtat ? _otEsc(x.chantier || '') + (x.fin ? ' · fin ' + _otEsc(String(x.fin).split('-').reverse().join('/')) : '')
-          + (x.de_cote ? ' · de côté' : '') + (x.sans_agence ? ' · sans agence' : '') + (x.ot_fait === false ? ' · OT pas faite' : '')
-          : 'OT du ' + _otEsc(String(x.date || '').split('-').reverse().join('/'))}</td>
-        <td style="text-align:right;">${_stEuros(x.montant)}</td>
-        <td style="font-size:12px;color:var(--sx-gris);">${avecEtat ? (ST_SOURCES[x.source] || '') : 'OT'}</td></tr>`).join('');
-    Object.keys(ST_ETAPES).forEach(e => {
-      const l = parEtape[e] || [];
-      if (!l.length) return;
-      const mt = l.reduce((s, x) => s + Number(x.montant || 0), 0);
-      total += mt; totalN += l.length;
-      const nb = src => l.filter(x => x.source === src).length;
-      const sources = ['ot', 'devis', 'moyenne', 'pas_ot'].filter(s => nb(s)).map(s => `${nb(s)} ${ST_SOURCES[s]}`).join(' · ');
-      const cle = 'e:' + e, ouvert = S.st.ouverts.has(cle);
-      lignes += `<tr style="cursor:pointer;" onclick="App.stBascule('${cle}')">
-        <td style="font-weight:700;">${ouvert ? '▾' : '▸'} ${ST_ETAPES[e]}</td>
-        <td class="sx-centre"><b>${l.length}</b></td>
-        <td class="sx-centre">${l.filter(x => x.de_cote).length || ''}</td>
-        <td class="sx-centre">${l.filter(x => x.sans_agence).length || ''}</td>
-        <td style="text-align:right;font-weight:700;">${_stEuros(mt)}</td>
-        <td style="font-size:12px;color:var(--sx-gris);">${sources}</td></tr>`;
-      if (ouvert) lignes += detail(l, true);
+    const items = (d.encours || []).map(x => { const b = this._stBlocage(x); return { ...x, b, age: this._stAttente(x, b) }; });
+    const somme = l => l.reduce((s, x) => s + Number(x.montant || 0), 0);
+    const partis = l => l.filter(x => Number(x.etape) === 6).length || '';
+    const age = l => { const j = l.map(x => x.age).filter(v => v !== null); return j.length ? Math.max(...j) + ' j' : ''; };
+    const detail = l => l.slice().sort((x, y) => (y.age ?? -1) - (x.age ?? -1)).map(x => `<tr style="background:#FAFBFD;font-size:13px;">
+        <td style="padding-left:34px;"><span class="sx-ref">${_otEsc(x.code)}</span> · ${_otEsc(x.modele || '')}
+          <span style="color:var(--sx-gris);"> · ${[_otEsc(x.chantier || ''), x.fin && 'fin ' + _stDate(x.fin), x.b === 'commande' && x.envoye_le && 'OT envoyé le ' + _stDate(x.envoye_le),
+            x.cde && 'commande ' + _otEsc(x.cde), x.b === 'otfaire' && (x.fiche === 'brouillon' ? 'fiche en brouillon' : 'pas de fiche'),
+            x.de_cote && !['libre', 'feuvert'].includes(x.b) && 'de côté'].filter(Boolean).join(' · ')}</span></td>
+        <td></td><td class="sx-centre">${Number(x.etape) === 6 ? 'parti' : ''}</td>
+        <td class="sx-centre">${x.age === null ? '' : x.age + ' j'}</td>
+        <td style="text-align:right;">${_stEuros(x.montant)}${x.source === 'ot' ? '' : `<div style="font-size:11px;color:var(--sx-gris);">${ST_SOURCES[x.source] || ''}</div>`}</td></tr>`).join('');
+    let lignes = '';
+    Object.entries(ST_BLOCAGES).forEach(([cb, bloc]) => {
+      const tous = items.filter(x => x.b in bloc.lignes), nous = cb === 'nous';
+      const oubli = tous.some(x => x.b !== 'libre');            // « de côté, sans agence » = choix de notre part, pas un oubli
+      const teinte = !nous ? 'orange' : oubli ? 'rouge' : tous.length ? 'orange' : 'vert';
+      const st = `background:var(--sx-${teinte}-fond);color:var(--sx-${teinte});font-weight:800;`;
+      lignes += `<tr><td style="${st}">${bloc.titre}</td><td class="sx-centre" style="${st}">${tous.length || '✓ 0'}</td>
+        <td class="sx-centre" style="${st}">${partis(tous)}</td><td style="${st}"></td><td style="text-align:right;${st}">${tous.length ? _stEuros(somme(tous)) : ''}</td></tr>`;
+      Object.entries(bloc.lignes).forEach(([b, nom]) => {
+        const l = tous.filter(x => x.b === b);
+        if (!l.length) {
+          lignes += `<tr style="color:var(--sx-gris);"><td style="padding-left:18px;">${nom}</td>
+            <td class="sx-centre" style="${nous ? 'color:var(--sx-vert);font-weight:700;' : ''}">${nous ? '✓ 0' : '0'}</td><td></td><td></td><td></td></tr>`;
+          return;
+        }
+        const cle = 'e:' + b, ouvert = S.st.ouverts.has(cle), rouge = nous && b !== 'libre' ? 'color:var(--sx-rouge);' : '';
+        lignes += `<tr style="cursor:pointer;" onclick="App.stBascule('${cle}')">
+          <td style="padding-left:18px;font-weight:700;${rouge}">${ouvert ? '▾' : '▸'} ${nom}</td>
+          <td class="sx-centre" style="${rouge}"><b>${l.length}</b></td><td class="sx-centre">${partis(l)}</td>
+          <td class="sx-centre">${age(l)}</td><td style="text-align:right;font-weight:700;">${_stEuros(somme(l))}</td></tr>`;
+        if (ouvert) lignes += detail(l);
+      });
     });
-    const mtP = pnf.reduce((s, x) => s + Number(x.montant || 0), 0);
-    if (pnf.length) {
-      const ouvert = S.st.ouverts.has('pnf');
-      lignes += `<tr style="cursor:pointer;" onclick="App.stBascule('pnf')">
-        <td style="font-weight:700;">${ouvert ? '▾' : '▸'} Partis, OT fait, pas encore facturés</td>
-        <td class="sx-centre"><b>${pnf.length}</b></td><td></td><td></td>
-        <td style="text-align:right;font-weight:700;">${_stEuros(mtP)}</td>
-        <td style="font-size:12px;color:var(--sx-gris);">montant des OT</td></tr>`;
-      if (ouvert) lignes += detail(pnf, false);
-    }
     const moy = d.moyennes || {};
     return `<section style="display:flex;flex-direction:column;gap:6px;">
-      <span class="sx-h2">En-cours à facturer · ${_stEuros(total + mtP)}</span>
-      <div class="sx-carte sx-table-boite"><table class="sx-table sx-serre" style="min-width:820px;">
-        <tr><th style="text-align:left;">Étape</th><th class="sx-centre">Matériels</th><th class="sx-centre">dont de côté</th>
-          <th class="sx-centre">dont sans agence</th><th style="text-align:right;">Montant estimé HT</th><th>Montant d'après</th></tr>
+      <span class="sx-h2">En-cours à facturer · ${_stEuros(somme(items))}</span>
+      <div class="sx-carte sx-table-boite"><table class="sx-table sx-serre" style="min-width:640px;">
+        <tr><th style="text-align:left;">Ce qui bloque la facture</th><th class="sx-centre">Matériels</th><th class="sx-centre">dont partis</th>
+          <th class="sx-centre">Le plus ancien</th><th style="text-align:right;">Montant HT</th></tr>
         ${lignes}
         <tr style="border-top:2px solid var(--sx-separateur);"><td style="font-weight:700;">Total</td>
-          <td class="sx-centre"><b>${totalN + pnf.length}</b></td><td></td><td></td>
-          <td style="text-align:right;font-weight:800;color:var(--sx-bleu);">${_stEuros(total + mtP)}</td><td></td></tr>
+          <td class="sx-centre"><b>${items.length}</b></td><td class="sx-centre">${partis(items)}</td><td></td>
+          <td style="text-align:right;font-weight:800;color:var(--sx-bleu);">${_stEuros(somme(items))}</td></tr>
       </table></div>
-      <span class="sx-aide">En-cours = matériels à contrôler, terminés et partis sans facture enregistrée dans Facturation, avec ou
-        sans OT. Ne comptent pas : les matériels à démarrer / en atelier, et ceux qui ne seront pas facturés (« Pas d'OT » :
-        vente, ferraillage, épave… ; « Non facturé » dans Facturation ; ventes RBSA / BCBJ / DRCB, module acheté… comme dans
-        Facturation). Montant : OT (fiche ou Excel), sinon devis, sinon moyenne d'un OT de la famille sur 12 mois
-        (${Object.entries(moy).map(([f, m]) => `${_otEsc(f)} ${_stEuros(m)}`).join(', ')}).</span>
+      <span class="sx-aide">Cliquez une ligne pour ses matériels, du plus ancien au plus récent. L'attente est comptée depuis l'envoi de l'OT ou la
+        réception de la commande, sinon depuis la fin des travaux. En-cours = matériels à contrôler, terminés et partis sans facture
+        enregistrée dans Facturation. Ne comptent pas : les matériels à démarrer / en atelier, et ceux qui ne seront pas facturés
+        (« Pas d'OT », « Non facturé », ventes RBSA / BCBJ / DRCB, module acheté…). Montant : OT (fiche ou Excel), sinon devis, sinon
+        moyenne d'un OT de la famille sur 12 mois (${Object.entries(moy).map(([f, m]) => `${_otEsc(f)} ${_stEuros(m)}`).join(', ')}).</span>
     </section>`;
   },
 
